@@ -1,0 +1,35 @@
+{
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/scripts/pre-tool-guard.py\"; [ -f \"$f\" ] && exec python3 -I \"$f\"; echo 'pre-tool-guard.py not found: guard NOT active' >&2; exit 1",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Bash(git commit *)",
+      "mcp__codegraph",
+      "Read(**/keystore.properties)",
+      "Read(**/secrets.properties)",
+      "Read(**/local.properties)",
+      "Read(**/google-services.json)",
+      "Read(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Read(**/.env)",
+      "Read(**/.env.*)"
+    ]
+  }
+}

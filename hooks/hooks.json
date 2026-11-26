@@ -1,0 +1,17 @@
+{
+  "mobile-skills-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command|view_file|read_file|Write|Edit|MultiEdit|Bash|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -c 'import os,runpy; p=next((x for x in [\".agents/hooks/scripts/pre-tool-guard.py\",os.path.expanduser(\"~/.gemini/config/hooks/scripts/pre-tool-guard.py\")] if os.path.exists(x)), None); p and runpy.run_path(p, run_name=\"__main__\")'",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

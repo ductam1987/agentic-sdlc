@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""scripts/register-claude-hooks.py — Register the PreToolUse guard, deny-list and no-attribution setting in settings.json.
+
+Claude Code only loads hooks from `settings.json` (key "hooks"); it does NOT read `.claude/hooks.json`.
+This merges `hooks/claude-settings.snippet.json` into the target file:
+
+  - idempotent: a previous guard entry (command containing `pre-tool-guard.py`) is replaced, never duplicated
+  - non-destructive: every other key/hook/permission already in the file is kept
+    (except `attribution`, which is set to empty so commits/PRs carry no AI signature)
+  - safe: the original is copied to `<file>.bak-<timestamp>` first; invalid JSON aborts with no change
+
+Usage:
+  register-claude-hooks.py <settings.json> [--global] [--dry-run]
+    --global   guard path points at $HOME/.claude/... instead of $CLAUDE_PROJECT_DIR/.claude/...
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import shutil
+import sys
+
+MARKER = "pre-tool-guard.py"
+SNIPPET = pathlib.Path(__file__).resolve().parent.parent / "hooks" / "claude-settings.snippet.json"
+
+
+def load_json(path: pathlib.Path) -> dict:
+    if not path.exists() or not path.read_text(encoding="utf-8").strip():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        sys.exit(f"❌ {path} is not valid JSON ({exc}). Nothing was changed; fix or move the file first.")
+    if not isinstance(data, dict):
+        sys.exit(f"❌ {path} must contain a JSON object. Nothing was changed.")
+    return data
+
+
+def is_guard_group(group: object) -> bool:
+    if not isinstance(group, dict):
+        return False
+    return any(MARKER in str(h.get("command", "")) for h in group.get("hooks", []) if isinstance(h, dict))
+
+
+def merge(settings: dict, snippet: dict, global_scope: bool) -> dict:
+    hooks = settings.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        sys.exit("❌ settings.json has a non-object \"hooks\" value. Nothing was changed.")
+    pre = hooks.setdefault("PreToolUse", [])
+    if not isinstance(pre, list):
+        sys.exit("❌ settings.json \"hooks.PreToolUse\" is not a list. Nothing was changed.")
+    pre[:] = [g for g in pre if not is_guard_group(g)]
+
+    for group in snippet["hooks"]["PreToolUse"]:
+        group = json.loads(json.dumps(group))
+        if global_scope:
+            for h in group["hooks"]:
+                h["command"] = h["command"].replace("$CLAUDE_PROJECT_DIR/.claude", "$HOME/.claude")
+        pre.append(group)
+
+    perms = settings.setdefault("permissions", {})
+    if not isinstance(perms, dict):
+        sys.exit("❌ settings.json has a non-object \"permissions\" value. Nothing was changed.")
+    deny = perms.setdefault("deny", [])
+    if not isinstance(deny, list):
+        sys.exit("❌ settings.json \"permissions.deny\" is not a list. Nothing was changed.")
+    for rule in snippet["permissions"]["deny"]:
+        if rule not in deny:
+            deny.append(rule)
+    settings["attribution"] = dict(snippet["attribution"])
+    return settings
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("settings", help="path to .claude/settings.json (project) or ~/.claude/settings.json (global)")
+    ap.add_argument("--global", dest="global_scope", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="print the merged result, write nothing")
+    args = ap.parse_args()
+
+    target = pathlib.Path(args.settings).expanduser()
+    snippet = json.loads(SNIPPET.read_text(encoding="utf-8"))
+    merged = merge(load_json(target), snippet, args.global_scope)
+    text = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+
+    if args.dry_run:
+        print(text, end="")
+        return
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        backup = target.with_name(f"{target.name}.bak-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}")
+        shutil.copy2(target, backup)
+        print(f"   💾 Backup: {backup}")
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, target)
+    print(f"   🛡️  Guard hook + deny-list registered, commit/PR attribution disabled, in {target}")
+    print("      Verify inside Claude Code with `/hooks` and `/permissions`.")
+
+
+if __name__ == "__main__":
+    main()

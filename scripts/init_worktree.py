@@ -2,7 +2,8 @@
 """scripts/init_worktree.py — Zero-Token Android Worktree Initializer for Parallel Agent Sessions.
 
 Automates the creation of git worktrees under `.worktrees/<TICKET>`, symlinks critical Android
-and Agent config files (local.properties, keystore.properties, google-services.json, .agents/, .claude/),
+and Agent config files (local.properties, keystore.properties, google-services.json, .agents/, .claude/,
+local-only instruction files and memory-bank/),
 and enforces `org.gradle.workers.max=2` in `gradle.properties` to prevent Mac RAM exhaustion.
 """
 
@@ -30,22 +31,29 @@ def get_repo_root() -> pathlib.Path:
         sys.exit(f"❌ Error: Not inside a git repository ({e}).")
 
 
-def ensure_gitignore(repo_root: pathlib.Path) -> None:
-    gitignore = repo_root / ".gitignore"
-    entry = ".worktrees/"
-    if gitignore.exists():
-        content = gitignore.read_text(encoding="utf-8")
-        if entry not in content:
-            with open(gitignore, "a", encoding="utf-8") as f:
-                f.write(f"\n# Git worktrees for parallel agent sessions\n{entry}\n")
-            print("📝 Added .worktrees/ to .gitignore")
-    else:
-        gitignore.write_text(f"# Git worktrees for parallel agent sessions\n{entry}\n", encoding="utf-8")
-        print("📝 Created .gitignore with .worktrees/")
+def ensure_ignored(repo_root: pathlib.Path) -> None:
+    """Keeps `.worktrees/` out of git through the local exclude file, so no tracked file changes."""
+    if subprocess.run(["git", "check-ignore", "-q", ".worktrees/x"], cwd=repo_root).returncode == 0:
+        return
+    exclude = repo_root / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    with open(exclude, "a", encoding="utf-8") as f:
+        f.write("\n# Git worktrees for parallel agent sessions\n.worktrees/\n")
+    print("📝 Added .worktrees/ to .git/info/exclude")
 
 
-def symlink_item(src: pathlib.Path, dst: pathlib.Path, repo_root: pathlib.Path) -> None:
+def is_tracked(path: pathlib.Path, worktree_dir: pathlib.Path) -> bool:
+    """True for a tracked file, or a folder with at least one tracked file in it."""
+    res = subprocess.run(["git", "ls-files", "--", str(path)], cwd=worktree_dir, capture_output=True, text=True)
+    return bool(res.stdout.strip())
+
+
+def symlink_item(src: pathlib.Path, dst: pathlib.Path, repo_root: pathlib.Path, worktree_dir: pathlib.Path) -> None:
     if not src.exists() and not src.is_symlink():
+        return
+    # Tracked content is already checked out here; replacing it with a link would show up as a change.
+    if dst.exists() and not dst.is_symlink() and is_tracked(dst, worktree_dir):
+        print(f"   ↪︎ Kept tracked: {dst.relative_to(worktree_dir)}")
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.is_symlink() or dst.exists():
@@ -88,8 +96,8 @@ def main() -> None:
     print(f"🚀 Initializing Android Worktree for [{ticket}]...")
     print("=" * 70)
 
-    # 1. Update .gitignore
-    ensure_gitignore(repo_root)
+    # 1. Keep the worktrees folder out of git
+    ensure_ignored(repo_root)
 
     # 2. Add git worktree
     if worktree_dir.exists():
@@ -113,25 +121,27 @@ def main() -> None:
     # 3. Symlink essential Android and Agent files
     print("\n🔗 Symlinking vital Android and Agent configs...")
     for prop_name in ("local.properties", "keystore.properties", "secrets.properties", "local.defaults.properties"):
-        symlink_item(repo_root / prop_name, worktree_dir / prop_name, repo_root)
+        symlink_item(repo_root / prop_name, worktree_dir / prop_name, repo_root, worktree_dir)
 
     # Google Services JSON (root & modules)
-    symlink_item(repo_root / "google-services.json", worktree_dir / "google-services.json", repo_root)
+    symlink_item(repo_root / "google-services.json", worktree_dir / "google-services.json", repo_root, worktree_dir)
     for p in repo_root.glob("**/google-services.json"):
         if ".worktrees" in p.parts or "build" in p.parts or p == repo_root / "google-services.json":
             continue
         rel_path = p.relative_to(repo_root)
-        symlink_item(p, worktree_dir / rel_path, repo_root)
+        symlink_item(p, worktree_dir / rel_path, repo_root, worktree_dir)
 
     # Agent configs
-    symlink_item(repo_root / ".agents", worktree_dir / ".agents", repo_root)
-    symlink_item(repo_root / ".claude", worktree_dir / ".claude", repo_root)
+    for name in (".agents", ".claude", ".agentic", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "memory-bank"):
+        symlink_item(repo_root / name, worktree_dir / name, repo_root, worktree_dir)
 
     # 4. Limit Gradle max-workers to prevent Mac RAM exhaustion
     print(f"\n⚡ Limiting Gradle workers to {args.workers} (Mac RAM protection)...")
     gradle_props = worktree_dir / "gradle.properties"
     worker_line = f"org.gradle.workers.max={args.workers}"
-    if gradle_props.exists():
+    if gradle_props.exists() and is_tracked(gradle_props, worktree_dir):
+        print(f"   ↪︎ gradle.properties is tracked, left unchanged. Pass `--max-workers={args.workers}` to ./gradlew instead.")
+    elif gradle_props.exists():
         lines = gradle_props.read_text(encoding="utf-8").splitlines()
         found = False
         new_lines = []
@@ -144,6 +154,7 @@ def main() -> None:
         if not found:
             new_lines.extend(["", "# Android Agentic SDLC: RAM protection for parallel agents", worker_line])
         gradle_props.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        print(f"   🛡️ Set {worker_line} in gradle.properties")
     else:
         content = (
             f"# Android Agentic SDLC: RAM protection for parallel agents\n"
@@ -151,7 +162,7 @@ def main() -> None:
             f"org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m\n"
         )
         gradle_props.write_text(content, encoding="utf-8")
-    print(f"   🛡️ Set {worker_line} in gradle.properties")
+        print(f"   🛡️ Set {worker_line} in gradle.properties")
 
     print("\n" + "=" * 70)
     print(f"✅ ANDROID WORKTREE READY: {worktree_dir}")

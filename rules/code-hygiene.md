@@ -1,12 +1,32 @@
 ---
 name: code-hygiene
-description: Always-on coding guardrails enforcing Lean SOLID design (pre-code), Intent-Only documentation (during-code), and YAGNI simplification (post-code) across all Kotlin/Android and Python code.
+description: Always-on coding guardrails - think first, surgical changes and verifiable "done" (§0), Lean SOLID design (pre-code), Intent-Only documentation (during-code), and YAGNI simplification (post-code) across all Kotlin/Android and Python code.
 trigger: always_on
 ---
 
-# Core Rule: Code Hygiene (Lean SOLID · Why-Only Docs · YAGNI Simplify)
+# Core Rule: Code Hygiene (Think First · Surgical · Lean SOLID · Why-Only Docs · YAGNI Simplify)
 
-Apply these three guardrails automatically whenever designing, writing, or modifying code — without waiting for a separate command.
+Apply these guardrails automatically whenever designing, writing, or modifying code — without waiting for a separate command. They bias toward caution over speed; for a trivial one-line change, use judgment.
+
+---
+
+## 0. Always: Think First · Surgical Changes · Verifiable "Done"
+Adapted from Andrej Karpathy's guidelines on common LLM coding mistakes.
+
+**Think before coding.**
+- State assumptions explicitly. If a request has several plausible readings, name them — never pick one silently.
+- If something is unclear, stop and name what is confusing. Inside `/flow-task` and `/flow-bug`, record it under *Open Questions* with a safe default instead of interrupting between gates; outside a flow, ask.
+- If a simpler approach exists, say so and push back before building the complex one.
+
+**Surgical changes.** Every changed line must trace to the request.
+- Do not "improve" adjacent code, comments or formatting, and do not refactor what is not broken. Match the existing style, even where you would choose differently (the Java/XML parts of a legacy app are not yours to modernize).
+- Unrelated dead code or bugs you notice: **mention them, do not fix or delete them.**
+- Clean up only the orphans *your* change created (imports, variables, helpers that became unused).
+
+**Define "done" before you start.** Turn the task into a check you can run, and loop until it passes.
+- Bug → a test or flow that fails first, then passes. New logic → a test for the invalid input as well as the happy path. Refactor → the same tests pass before and after.
+- For multi-step work, write the plan as `step → verify: <check>`. Weak goals ("make it work") are a reason to ask, not to guess.
+- Report only what actually ran. "Should work" is not a result.
 
 ---
 
@@ -39,7 +59,7 @@ Audit the diff of every modified file before running tests:
 1. **Strip Speculative Generalization:** Remove unused parameters, default flags added "for future use", and single-implementation wrappers.
 2. **No Test-Only Public API:** Never widen visibility to `public` solely for unit tests (use `internal` + `@VisibleForTesting` or test via public contracts).
 3. **Flatten Nesting:** Replace deep `if/else` pyramids with early returns / guard clauses (`if (user == null || !user.isActive) return`).
-4. **Remove Debug Cruft & Dead Code:** Delete temporary `Log.d` / `println` / `Timber.d` statements, unused variables, and commented-out code blocks.
+4. **Remove Debug Cruft & Dead Code *you added*:** Delete your temporary `Log.d` / `println` / `Timber.d` statements, variables your change left unused, and commented-out blocks you introduced. Pre-existing dead code stays unless the task is to remove it (§0).
 5. **30-Second Reviewer Check:** Every changed line in `git diff` must have an obvious, immediate reason to exist.
 
 ---

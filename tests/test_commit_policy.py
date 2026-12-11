@@ -83,6 +83,13 @@ class SkillWording(unittest.TestCase):
         self.assertIn("Never create commits", rule)
         self.assertIn("Co-Authored-By", rule)
 
+    def test_always_on_rule_keeps_think_first_and_surgical_principles(self):
+        rule = self.read("rules/code-hygiene.md")
+        for phrase in ("## 0. Always: Think First", "Surgical changes", "mention them, do not fix", "step → verify"):
+            self.assertIn(phrase, rule)
+        for ref in ("§3", "§0"):  # flow-bug cites §3; renumbering would silently break it
+            self.assertIn(ref, self.read("skills/flow-bug/SKILL.md") + rule)
+
     def test_audits_include_uncommitted_work(self):
         for rel in ("skills/ship-mr/SKILL.md", "skills/flow-bug/SKILL.md", "skills/flow-task/SKILL.md"):
             text = self.read(rel)

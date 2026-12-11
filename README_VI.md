@@ -33,24 +33,41 @@ Khi đưa các AI Agent thông thường vào dự án Android thực tế mà k
 
 ## 2. Kiến Trúc Hệ Thống: Mô Hình Phòng Thủ 3 Tầng (The 3-Layer Defense)
 
-Thay vì nhồi nhét mọi hướng dẫn vào các prompt khổng lồ, hệ thống phân tách trách nhiệm dựa trên **mức độ bắt buộc và tần suất thực thi**:
+Ba tầng, mỗi tầng một việc. **Skill** nói phải làm gì, **rule** nói làm thế nào cho tốt, còn **guard** chặn một số ít hành động tuyệt đối không được xảy ra, bất kể agent đã quyết định gì. Sơ đồ đi theo một yêu cầu, từ lệnh bạn gõ tới kết quả:
 
 ```mermaid
-flowchart LR
-    subgraph L1["🛡️ Tầng 1: Kỷ Luật Mềm (Always-On Rule)"]
-        R["rules/code-hygiene.md<br/>• Nghĩ trước, sửa đúng chỗ<br/>• Lean SOLID, Why-Only Docs, YAGNI<br/>• Secret, quyền commit, bộ nhớ dự án"]
+flowchart TD
+    U(["👤 Bạn gõ một lệnh<br/>ví dụ /flow-bug APP-123"])
+
+    subgraph AGENT["🤖 Bên trong agent"]
+        direction LR
+        S["🛠️ Tầng 3 · Skill<br/>(chỉ nạp khi bạn gọi)<br/><br/>LÀM GÌ và theo thứ tự nào<br/>plan · code · test · flow · ship · context"]
+        R["🛡️ Tầng 1 · Rule<br/>(luôn được nạp)<br/><br/>LÀM THẾ NÀO<br/>nghĩ trước · sửa ít dòng<br/>không lộ secret · không tự commit"]
     end
 
-    subgraph L2["🔒 Tầng 2: Chốt Chặn Cứng (<20ms, 0-Token Hook)"]
-        H["hooks/pre-tool-guard.py<br/>• Chặn đọc secret & git commit<br/>• Chặn android.* trong /domain/, point: tap<br/>• Hỏi lại khi sửa cấu hình agent & global"]
-    end
+    T["Agent muốn hành động:<br/>đọc file · ghi file · chạy lệnh"]
 
-    subgraph L3["🛠️ Tầng 3: Kỹ Năng Chuyên Biệt (11 SDLC Skills)"]
-        S["plan-*  •  code-*  •  guard-*  •  test-*<br/>flow-*  •  ship-*  •  context-*<br/>Chỉ nạp vào ngữ cảnh khi được gọi"]
-    end
+    G{"🔒 Tầng 2 · Guard hook<br/>là script, không phải model<br/>kiểm tra MỌI hành động<br/>dưới 20 ms, 0 token"}
 
-    L1 --> L2 --> L3
+    OK["✅ Cho qua<br/>việc bình thường:<br/>sửa code, build, chạy test"]
+    ASK["✋ Hỏi bạn trước<br/>git push · sửa cấu hình agent<br/>tải file rồi chạy thẳng bằng shell"]
+    NO["⛔ Từ chối<br/>git commit · đọc secret<br/>import android trong /domain/"]
+
+    U --> S
+    S --> T
+    R -. định hướng mọi quyết định .-> T
+    T --> G
+    G --> OK
+    G --> ASK
+    G --> NO
+    NO -. trả lý do về để agent chọn cách khác .-> T
 ```
+
+| Tầng | Là gì | Áp dụng khi nào | Agent có bỏ qua được không? |
+| :--- | :--- | :--- | :--- |
+| **1 · Rule** | Chỉ dẫn bằng chữ về cách làm việc | Mọi task, tự động | Có, nếu nó quên trong phiên dài. Vì vậy mới cần Tầng 2. |
+| **2 · Guard hook** | Một script Python chạy trước mỗi lần gọi công cụ | Mọi lần đọc file, ghi file và chạy lệnh shell | Không. Nó chạy bên ngoài model. |
+| **3 · Skill** | Quy trình từng bước | Chỉ khi bạn gọi (`/flow-task`, `/test-runner`, ...) | Nó làm theo khi skill đang được nạp; guard vẫn luôn áp dụng. |
 
 ### 🛡️ Tầng 1: Quy Tắc Nền Luôn Bật (`rules/code-hygiene.md`) — *Kỷ Luật Mềm (Soft Invariant)*
 Chất lượng code là nguyên tắc bất biến, không phải bước tùy chọn. Quy tắc này tự động nạp trong mọi tác vụ mà **không tốn thêm lượt gọi công cụ (0 tool-call overhead)**:

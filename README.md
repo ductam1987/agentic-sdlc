@@ -33,24 +33,41 @@ When AI agents are dropped into real-world Android codebases without mobile-spec
 
 ## 2. System Architecture: The 3-Layer Agentic Defense
 
-Rather than stuffing every instruction into bloated prompts, this repository separates concerns by **how strictly and how often** a behavior must be enforced:
+Three layers, each with one job. A **skill** says what to do, the **rule** says how to do it well, and the **guard** stops the few actions that must never happen, whatever the agent decided. The diagram follows one request from your command to the result:
 
 ```mermaid
-flowchart LR
-    subgraph L1["🛡️ Layer 1: Soft Guardrail (Always-On Rule)"]
-        R["rules/code-hygiene.md<br/>• Think first, surgical changes<br/>• Lean SOLID, Why-Only Docs, YAGNI<br/>• Secrets, git ownership, project memory"]
+flowchart TD
+    U(["👤 You type a command<br/>e.g. /flow-bug APP-123"])
+
+    subgraph AGENT["🤖 Inside the agent"]
+        direction LR
+        S["🛠️ Layer 3 · Skill<br/>(loaded only when you call it)<br/><br/>WHAT to do and in which order<br/>plan · code · test · flow · ship · context"]
+        R["🛡️ Layer 1 · Rule<br/>(always loaded)<br/><br/>HOW to work<br/>think first · small diffs<br/>no secrets · no commits"]
     end
 
-    subgraph L2["🔒 Layer 2: Hard Gate (<20ms, 0-Token Hook)"]
-        H["hooks/pre-tool-guard.py<br/>• Blocks secret reads & git commit<br/>• Blocks android.* in /domain/, point: taps<br/>• Asks on agent-config & global changes"]
-    end
+    T["The agent wants to act:<br/>read a file · write a file · run a command"]
 
-    subgraph L3["🛠️ Layer 3: On-Demand Workflows (11 SDLC Skills)"]
-        S["plan-*  •  code-*  •  guard-*  •  test-*<br/>flow-*  •  ship-*  •  context-*<br/>Loaded only when invoked"]
-    end
+    G{"🔒 Layer 2 · Guard hook<br/>a script, not the model<br/>checks EVERY action<br/>under 20 ms, 0 tokens"}
 
-    L1 --> L2 --> L3
+    OK["✅ Allowed<br/>normal work:<br/>edit code, build, run tests"]
+    ASK["✋ Asks you first<br/>git push · editing agent settings<br/>downloads piped into a shell"]
+    NO["⛔ Refused<br/>git commit · reading secrets<br/>android imports in /domain/"]
+
+    U --> S
+    S --> T
+    R -. shapes every decision .-> T
+    T --> G
+    G --> OK
+    G --> ASK
+    G --> NO
+    NO -. reason goes back and the agent picks another way .-> T
 ```
+
+| Layer | What it is | When it applies | Can the agent skip it? |
+| :--- | :--- | :--- | :--- |
+| **1 · Rule** | Text instructions on how to work | Every task, automatically | Yes, if it forgets in a long session. That is why Layer 2 exists. |
+| **2 · Guard hook** | A Python script run before each tool call | Every file read, file write and shell command | No. It runs outside the model. |
+| **3 · Skills** | Step-by-step workflows | Only when you call one (`/flow-task`, `/test-runner`, ...) | It follows them while they are loaded; the guard still applies. |
 
 ### 🛡️ Layer 1: Always-On Core Rule (`rules/code-hygiene.md`) — *Soft Invariant*
 Code quality is an invariant, not an optional slash command. Loaded automatically across every coding task with **zero tool-call overhead**:

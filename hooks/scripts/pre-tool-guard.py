@@ -14,6 +14,9 @@ Enforces hard rules before a tool executes:
    commands, asks before `git rebase` / `git pull`.
 5. [secrets-guard] Blocks reading/editing signing & credential files (keystore/secrets/google-services/.env/...)
    and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds more.
+8. [agent-config-guard] Asks before the agent edits what controls it: settings, hooks, MCP lists, installed rules
+   and skill scripts, `.agentic/project.json`.
+9. [global-change-guard] Asks before `curl ... | sh` and before `git config --global|--system` writes.
 
 Output protocol (auto-detected from the payload):
   - Claude Code (`tool_name` / `tool_input`): documented PreToolUse protocol. A veto is
@@ -96,6 +99,17 @@ ENV_FILE_RE = re.compile(r"^\.env(\..+)?$", re.IGNORECASE)
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
 # Per-project settings. `secret_paths` adds names the built-in list cannot know (see README).
 PROJECT_CONFIG = ".agentic/project.json"
+
+# --- Agent config guard --------------------------------------------------------------------------------
+# Files that can switch this guard off, grant permissions, add an MCP server or change always-on instructions.
+AGENT_CONFIG_RE = re.compile(
+    r"(?:^|/)(?:\.claude|\.agents|\.gemini(?:/config)?|\.cursor|\.codex)/"
+    r"(?:settings(?:\.local)?\.json|hooks\.json|mcp\.json|config\.toml|hooks/.+|rules/.+|skills/[^/]+/scripts/.+)$"
+    r"|(?:^|/)(?:\.claude\.json|\.mcp\.json)$"
+)
+PIPE_TO_SHELL_RE = re.compile(r"\b(?:curl|wget)\b[^;&\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b")
+GIT_CONFIG_READ_WORDS = {"get", "list", "get-regexp", "get-all", "get-urlmatch"}
+GIT_CONFIG_WRITE_FLAGS = {"--add", "--unset", "--unset-all", "--replace-all", "--edit", "-e", "--rename-section", "--remove-section"}
 
 READ_TOOLS = ("Read", "read_file", "view_file")
 WRITE_TOOLS = ("write_file", "edit_file", "Write", "Edit", "MultiEdit")
@@ -263,6 +277,22 @@ def check_git_ownership(cmd: str) -> None:
             )
 
 
+def writes_global_git_config(cmd: str) -> bool:
+    try:
+        calls = list(git_calls(cmd))
+    except ValueError:
+        return False
+    for sub, rest in calls:
+        if sub != "config" or not {"--global", "--system"} & set(rest):
+            continue
+        words = [a for a in rest if not a.startswith("-")]
+        if words and words[0] in GIT_CONFIG_READ_WORDS:
+            continue
+        if len(words) >= 2 or GIT_CONFIG_WRITE_FLAGS & set(rest):
+            return True
+    return False
+
+
 def collect_new_text(args: dict) -> str:
     parts = [
         args.get("Content"),
@@ -304,6 +334,12 @@ def check_file_access(tool_name: str, args: dict) -> None:
             "force_ask",
             f"[project-config-guard] '{PROJECT_CONFIG}' decides which app is reset/installed and which extra files "
             "count as secrets. Confirm the change.",
+        )
+    if AGENT_CONFIG_RE.search(norm_path):
+        reply(
+            "force_ask",
+            f"[agent-config-guard] '{raw_path}' controls the agent itself (permissions, hooks, MCP servers, always-on "
+            "rules or guard scripts). Confirm only if you asked for this change.",
         )
     new_text = collect_new_text(args)
 
@@ -520,6 +556,20 @@ def check_run_command(args: dict, hook_data: dict) -> None:
             "force_ask",
             f"[command-safety-guard] Destructive or outward command detected (`{match.group(1)}`). "
             "Requires explicit user confirmation before executing.",
+        )
+
+    # 9. Changes that reach beyond this project
+    if PIPE_TO_SHELL_RE.search(cmd):
+        reply(
+            "force_ask",
+            "[global-change-guard] This pipes a download straight into a shell, so unreviewed code runs with your "
+            "rights. Prefer a pinned package or download, read, then run. Confirm only if intended.",
+        )
+    if writes_global_git_config(cmd):
+        reply(
+            "force_ask",
+            "[global-change-guard] This changes git configuration for every repository on the machine. "
+            "Use a per-project setting (`.git/info/exclude`, `git config --local`) or confirm.",
         )
 
     # 3d. Block un-isolated `./gradlew ... install...` when 2+ emulators/devices are active without ANDROID_SERIAL

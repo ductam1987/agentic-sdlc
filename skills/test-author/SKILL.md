@@ -73,7 +73,7 @@ Map each top-level acceptance criterion (AC) directly to an `ac-NN-<slug>.yaml` 
 
 ### Step 2: Establish Common Helpers (`_shared/`)
 Check if login, navigation, or data seeding helpers already exist in `.maestro/_nav/` or `.maestro/<EPIC>/_shared/`. If not, author them first.
-Helpers must be idempotent:
+Helpers must be idempotent. `com.example.app` below is a placeholder: use `app_pkg` from `.agentic/project.json`.
 ```yaml
 # _login-user.yaml
 appId: com.example.app

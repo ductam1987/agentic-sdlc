@@ -91,7 +91,7 @@ Show: the repro result, root cause (≤6 bullets), the track and why, **Blast Ra
 
 1. Branch: `bugfix/<TICKET>-<slug>` from the base the user names (default: the current release
    branch). If on a dirty tree, ask.
-2. Baseline: Run the project's debug unit test task (e.g. `./gradlew :app:testDevDebugUnitTest` or `./gradlew testDebugUnitTest` per `build.gradle`) with `--tests '*<feature>*'` → record the test classes
+2. Baseline: Run the project's debug unit test task (`tasks.unit_test` from `.agentic/project.json`; else e.g. `./gradlew :app:testDevDebugUnitTest` or `./gradlew testDebugUnitTest` per `build.gradle`) with `--tests '*<feature>*'` → record the test classes
    that actually ran and their counts. Zero classes, or only unrelated ones (quarantine, filter
    mismatch) → say so; don't record it as a baseline.
 3. Implement the Decision following `rules/code-hygiene.md` ("Why"-only comments, verified claims).
@@ -100,7 +100,7 @@ Show: the repro result, root cause (≤6 bullets), the track and why, **Blast Ra
    - new public API that only tests call;
    - flatten deep nesting with guard clauses and strip dead code on the changed files.
 5. **Scope check**: `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` (ignore `plans/`, `.maestro/`) against `guard-blast`'s Direct Impact Allowlist (from `plans/<TICKET>/regression-plan.md`). Any extra file not in the allowlist is either explicitly justified in one line in the state file or reverted. No cleanup-while-here.
-6. Unit tests for the new behaviour; run the feature tests + the project linter (e.g. `:app:ktlintCheck`, `detekt`, or `spotlessCheck`). A failing test →
+6. Unit tests for the new behaviour; run the feature tests + the project linter (`tasks.lint` from `.agentic/project.json`, else `ktlintCheck` / `detekt` / `spotlessCheck` if the build defines one). A failing test →
    fix it, never skip it. **Build or compile failure → fix once; if it fails again, stop and show the
    error.** No retry loop.
    A test may be waived only with a named cause, from a full stack trace (or a thread dump if it

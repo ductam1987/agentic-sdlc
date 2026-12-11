@@ -49,6 +49,23 @@ ADB = shutil.which("adb") or os.path.join(PLATFORM_TOOLS, "adb")
 MAESTRO = shutil.which("maestro") or os.path.join(MAESTRO_BIN_DIR, "maestro")
 
 
+PROJECT_CONFIG = ".agentic/project.json"
+
+
+def load_project_config(root: Optional[Path] = None) -> Dict[str, Any]:
+    """Per-project defaults (app_pkg, splash_activity, apk_glob, tasks). Missing or broken file -> {}."""
+    try:
+        data = json.loads(((root or Path.cwd()) / PROJECT_CONFIG).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def assemble_hint() -> str:
+    task = (load_project_config().get("tasks") or {}).get("assemble")
+    return f"'{task}'" if task else "'./gradlew assembleDebug'"
+
+
 def run_adb(*args, binary=False, check=True):
     """Executes an adb command."""
     cmd = [ADB, *args]
@@ -272,8 +289,8 @@ def run_preflight_checks(device_id, package_name, required_envs=None, mock_gps=N
         if not pm_path:
             errors.append(
                 f"Package '{package_name}' is NOT installed on {device_id}.\n"
-                f"   👉 Decoupled solution: Build with './gradlew assembleDebug', then run suite-runner with '--install'\n"
-                f"      (e.g., `python3 skills/test-runner/scripts/suite-runner.py <target> -m step --install`),\n"
+                f"   👉 Decoupled solution: Build with {assemble_hint()}, then run suite-runner with '--install'\n"
+                f"      (e.g., `python3 {sys.argv[0]} <target> -m step --install`),\n"
                 f"      which isolates the installation onto locked device {device_id} without colliding with other emulators."
             )
         else:
@@ -317,8 +334,10 @@ def run_preflight_checks(device_id, package_name, required_envs=None, mock_gps=N
     print("✅ All Preflight Checks Passed!\n")
 
 
-def find_debug_apk(explicit_path: Optional[str] = None, search_dir: Optional[Path] = None) -> Optional[Path]:
-    """Finds target APK for installation. Checks explicit path first, then searches build outputs."""
+def find_debug_apk(
+    explicit_path: Optional[str] = None, search_dir: Optional[Path] = None, apk_glob: Optional[str] = None
+) -> Optional[Path]:
+    """Finds target APK for installation: explicit path, then the project's `apk_glob`, then build outputs."""
     if explicit_path:
         p = Path(explicit_path)
         if p.exists() and p.is_file():
@@ -326,6 +345,10 @@ def find_debug_apk(explicit_path: Optional[str] = None, search_dir: Optional[Pat
         return None
 
     root = search_dir or Path.cwd()
+    if apk_glob:
+        matches = [p for p in root.glob(apk_glob) if p.is_file()]
+        return max(matches, key=lambda f: f.stat().st_mtime).resolve() if matches else None
+
     candidates = []
 
     # Priority search locations for Android Gradle builds
@@ -365,21 +388,33 @@ def find_debug_apk(explicit_path: Optional[str] = None, search_dir: Optional[Pat
     debug_apks = [c for c in filtered if "debug" in c.name.lower()]
     pool = debug_apks if debug_apks else filtered
 
+    # One variant folder per flavor/build type: "newest" across several could install a production-pointing build.
+    folders = sorted({str(c.parent) for c in pool})
+    if len(folders) > 1:
+        sys.exit(
+            "BLOCKED: APKs of several variants were found, so the right one cannot be guessed:\n"
+            + "".join(f"   • {f}\n" for f in folders)
+            + f"Pass '--apk <path>' or set \"apk_glob\" in {PROJECT_CONFIG}."
+        )
+
     # Return newest modified file
     return max(pool, key=lambda f: f.stat().st_mtime).resolve()
 
 
-def install_apk_on_device(device_id: str, apk_arg: Optional[str] = None, explicit_apk: Optional[str] = None) -> str:
+def install_apk_on_device(
+    device_id: str, apk_arg: Optional[str] = None, explicit_apk: Optional[str] = None, apk_glob: Optional[str] = None
+) -> str:
     """Installs the target APK onto the locked device via ADB using isolated serial."""
     target_path = explicit_apk or (apk_arg if apk_arg and apk_arg != "auto" else None)
-    apk_file = find_debug_apk(target_path)
+    apk_file = find_debug_apk(target_path, apk_glob=apk_glob)
     if not apk_file or not apk_file.exists():
         if target_path:
-            sys.exit(f"BLOCKED: Specified APK not found at '{target_path}'. Please verify the path or build first with './gradlew assembleDebug'.")
+            sys.exit(f"BLOCKED: Specified APK not found at '{target_path}'. Please verify the path or build first with {assemble_hint()}.")
         else:
+            where = f"matching apk_glob '{apk_glob}'" if apk_glob else "in build outputs"
             sys.exit(
-                "BLOCKED: No debug APK found in build outputs. "
-                "Please build with './gradlew assembleDebug' first, or pass explicit path via '--install <path>'."
+                f"BLOCKED: No debug APK found {where}. "
+                f"Please build with {assemble_hint()} first, or pass explicit path via '--install <path>'."
             )
 
     print(f"\n📦 Installing APK onto locked device [{device_id}]...")
@@ -1160,10 +1195,14 @@ def main():
 
     # Detect device & run preflight before starting token tracking or spawning external Terminal
     enable_lock = not args.no_device_lock
+    project = load_project_config()
+    args.app_pkg = args.app_pkg or project.get("app_pkg")
+    args.splash_activity = args.splash_activity or project.get("splash_activity")
     if not args.app_pkg and not (args.no_reset and args.skip_preflight):
         sys.exit(
             "BLOCKED: no app package configured. Pass --app-pkg <applicationId> (and optionally --splash-activity), "
-            "or export ANDROID_APP_PKG / ANDROID_SPLASH_ACTIVITY. A placeholder default would reset the wrong app."
+            f"export ANDROID_APP_PKG / ANDROID_SPLASH_ACTIVITY, or set \"app_pkg\" in {PROJECT_CONFIG}. "
+            "A placeholder default would reset the wrong app."
         )
 
     device_id = detect_device(args.device, target=str(args.target), enable_lock=enable_lock)
@@ -1175,7 +1214,7 @@ def main():
 
     # Isolated APK installation on locked device if requested
     if args.install or args.apk_path:
-        install_apk_on_device(device_id, args.install, args.apk_path)
+        install_apk_on_device(device_id, args.install, args.apk_path, project.get("apk_glob"))
 
     if not args.skip_preflight:
         req_envs = [e.strip() for e in args.require_env.split(",")] if args.require_env else None

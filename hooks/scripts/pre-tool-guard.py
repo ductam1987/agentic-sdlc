@@ -13,7 +13,7 @@ Enforces hard rules before a tool executes:
 6. [git-ownership-guard] Only the human creates commits: denies `git commit` and other commit-creating
    commands, asks before `git rebase` / `git pull`.
 5. [secrets-guard] Blocks reading/editing signing & credential files (keystore/secrets/google-services/.env/...)
-   and asks before any shell command that mentions them.
+   and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds more.
 
 Output protocol (auto-detected from the payload):
   - Claude Code (`tool_name` / `tool_input`): documented PreToolUse protocol. A veto is
@@ -29,6 +29,8 @@ Pair it with `permissions.deny` rules.
 from __future__ import annotations
 
 import datetime as dt
+import fnmatch
+import functools
 import glob
 import json
 import os
@@ -86,10 +88,14 @@ SENSITIVE_NAMES = {
     "google-services.json",
     "service-account.json",
     "gradle.properties.local",
+    "newrelic.properties",
+    "fabric.properties",
 }
 SENSITIVE_SUFFIXES = (".jks", ".keystore", ".p12", ".pfx", ".pem", ".key")
 ENV_FILE_RE = re.compile(r"^\.env(\..+)?$", re.IGNORECASE)
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
+# Per-project settings. `secret_paths` adds names the built-in list cannot know (see README).
+PROJECT_CONFIG = ".agentic/project.json"
 
 READ_TOOLS = ("Read", "read_file", "view_file")
 WRITE_TOOLS = ("write_file", "edit_file", "Write", "Edit", "MultiEdit")
@@ -97,6 +103,15 @@ SHELL_TOOLS = ("run_command", "Bash")
 
 # Set by main(): "claude" (hookSpecificOutput protocol) or "legacy" (Antigravity / Gemini CLI).
 OUTPUT_STYLE = "legacy"
+
+
+def skills_dir() -> str:
+    """Where the skills sit next to this installed hook (`skills`, `.claude/skills`, `.agents/skills`, ...)."""
+    path = pathlib.Path(__file__).resolve().parents[2] / "skills"
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return str(path)
 
 
 def reply(decision: str, reason: str = "") -> None:
@@ -119,13 +134,41 @@ def reply(decision: str, reason: str = "") -> None:
     sys.exit(0)
 
 
+@functools.lru_cache(maxsize=1)
+def project_secret_patterns() -> tuple[str, ...]:
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    try:
+        patterns = json.loads((pathlib.Path(root) / PROJECT_CONFIG).read_text(encoding="utf-8"))["secret_paths"]
+        return tuple(p.strip().lower() for p in patterns if isinstance(p, str) and p.strip())
+    except (OSError, ValueError, KeyError, TypeError):
+        return ()
+
+
+def matches_project_secret(norm_path: str, base: str) -> bool:
+    """`dir/` entries match that folder anywhere in the path; other entries are globs on the file name."""
+    wrapped = "/" + norm_path.strip("/") + "/"
+    for pattern in project_secret_patterns():
+        if pattern.endswith("/"):
+            if "/" + pattern.strip("/") + "/" in wrapped:
+                return True
+        elif fnmatch.fnmatchcase(base, pattern):
+            return True
+    return False
+
+
 def is_sensitive_path(path: str) -> bool:
-    base = pathlib.PurePosixPath(path.replace("\\", "/")).name.lower()
+    norm = path.replace("\\", "/").lower()
+    base = pathlib.PurePosixPath(norm).name
     if not base:
         return False
-    if base in SENSITIVE_NAMES or base.endswith(SENSITIVE_SUFFIXES):
+    if base.endswith(ENV_TEMPLATE_SUFFIXES):
+        return False
+    if base in SENSITIVE_NAMES or base.endswith(SENSITIVE_SUFFIXES) or ENV_FILE_RE.match(base):
         return True
-    return bool(ENV_FILE_RE.match(base)) and not base.endswith(ENV_TEMPLATE_SUFFIXES)
+    # Copies kept next to the original: `local.properties.txt`, `google-services.json.bak`.
+    if any(base.startswith(name + ".") for name in SENSITIVE_NAMES):
+        return True
+    return matches_project_secret(norm, base)
 
 
 def command_mentions_sensitive_file(cmd: str) -> str | None:
@@ -256,6 +299,12 @@ def check_file_access(tool_name: str, args: dict) -> None:
         reply("allow")
 
     norm_path = raw_path.replace("\\", "/")
+    if norm_path.endswith(PROJECT_CONFIG):
+        reply(
+            "force_ask",
+            f"[project-config-guard] '{PROJECT_CONFIG}' decides which app is reset/installed and which extra files "
+            "count as secrets. Confirm the change.",
+        )
     new_text = collect_new_text(args)
 
     # 1. Domain Purity Guard (for `code-domain` skill)
@@ -435,7 +484,7 @@ def check_run_command(args: dict, hook_data: dict) -> None:
         reply(
             "deny",
             "[codegraph-guard] Do not run `codegraph` directly: it can print file contents, edit agent configs and "
-            "send telemetry. Use `python3 skills/guard-blast/scripts/cg.py index|impact|callers|affected`.",
+            f"send telemetry. Use `python3 {skills_dir()}/guard-blast/scripts/cg.py index|impact|callers|affected`.",
         )
 
     # 3a. Block raw `maestro test` to prevent context/token bleed (enforce `test-runner`)
@@ -444,7 +493,7 @@ def check_run_command(args: dict, hook_data: dict) -> None:
             "deny",
             "[command-safety-guard] Do not run raw `maestro test` directly in the shell — it floods "
             "the context window with verbose logs. Use `suite-runner.py` from `test-runner` instead "
-            "(e.g., `python3 skills/test-runner/scripts/suite-runner.py <target> -m step`).",
+            f"(e.g., `python3 {skills_dir()}/test-runner/scripts/suite-runner.py <target> -m step`).",
         )
 
     # 3b. Block unrequested `--headless` / `--no-terminal` on `suite-runner.py` (allow when user requested it)

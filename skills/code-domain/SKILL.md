@@ -85,4 +85,4 @@ Create the pure domain components under `domain/`:
 1. **Refactor the Caller**: Update the `ViewModel` or caller to inject the new `UseCase`(s) via Hilt/Koin and delegate domain decisions.
 2. **Create Mappers**: In the `data` layer, implement mappers (`Entity.toDomain()`, `Domain.toDto()`) to isolate external contracts.
 3. **Write JVM Unit Tests**: Create unit tests for the extracted `UseCase` and domain models testing all decision table branches.
-4. Verify all tests pass with `./gradlew testDebugUnitTest`.
+4. Verify all tests pass with `tasks.unit_test` from `.agentic/project.json` (default `./gradlew testDebugUnitTest`).

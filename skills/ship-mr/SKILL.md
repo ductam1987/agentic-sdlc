@@ -32,7 +32,7 @@ Before writing any MR description, audit the change:
 ## Step 2: Quality Gate (Verification)
 
 Check the following before approving readiness to ship:
-- [ ] **Linter / Formatting:** Run the project linter (e.g. `:app:ktlintCheck`, `detekt`, or `spotlessCheck`). Zero new violations allowed.
+- [ ] **Linter / Formatting:** Run the project linter (`tasks.lint` from `.agentic/project.json`, else `ktlintCheck` / `detekt` / `spotlessCheck` if the build defines one; none → report "no linter configured"). Zero new violations allowed.
 - [ ] **Unit Tests:** Relevant feature unit tests pass.
 - [ ] **E2E / Device Tests:** AC-1 (reproduction) passes; regression suite passes.
 - [ ] **Negative Control (Bug fixes):** The test or flow fails on unfixed code and passes with the fix.

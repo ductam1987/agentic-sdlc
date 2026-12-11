@@ -25,6 +25,7 @@ allowed-tools:
   - Bash(./gradlew assembleDebug *)
   - Bash(./gradlew assemble*Debug *)
   - Bash(./gradlew :app:assemble*Debug *)
+  - Bash(./gradlew :*:assemble*Debug *)
   - Bash(./gradlew :app:installDevDebug *)
 ---
 
@@ -70,7 +71,7 @@ python3 skills/test-runner/scripts/suite-runner.py <target> [options]
 When running multiple agents in parallel on 1 Mac with 2+ Emulators:
 1. **Never run raw `./gradlew install...` without `ANDROID_SERIAL`**: Gradle broadcasts APKs across all active emulators, colliding with concurrent agent runs. The mechanical guard `pre-tool-guard.py` will block this immediately (<20ms).
 2. **Decouple Build and Install**:
-   - **Step 1 (Build)**: Run `./gradlew assembleDebug` (pure artifact compile, zero emulator interaction).
+   - **Step 1 (Build)**: Run `tasks.assemble` from `.agentic/project.json` (default `./gradlew assembleDebug`; pure artifact compile, zero emulator interaction). The runner reads `app_pkg`, `splash_activity` and `apk_glob` from the same file.
    - **Step 2 (Install & Verify)**: Run `suite-runner.py` with `--install`:
      ```bash
      python3 skills/test-runner/scripts/suite-runner.py <target> -m step --install

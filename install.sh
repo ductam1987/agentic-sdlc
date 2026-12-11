@@ -121,16 +121,40 @@ link_or_copy() {
   fi
 }
 
+# Skill docs name their scripts as `skills/<name>/scripts/...`, which only exists in this repo.
+# Point a copied skill at where it was installed (a symlinked skill cannot be rewritten).
+rewrite_script_paths() {
+  python3 - "$1" "$2" <<'PY'
+import pathlib, re, sys
+root, prefix = pathlib.Path(sys.argv[1]), sys.argv[2]
+for md in root.rglob("*.md"):
+    text = md.read_text(encoding="utf-8")
+    new = re.sub(r"(?<![\w./-])skills/([a-z-]+)/scripts/", lambda m: f"{prefix}/{m.group(1)}/scripts/", text)
+    if new != text:
+        md.write_text(new, encoding="utf-8")
+PY
+}
+
 install_into_dir() {
   local base_dir="$1"
   local include_hooks_json="$2"
+  local skills_prefix="$3"   # how an agent reaches the skills from the project root
 
   mkdir -p "$base_dir/skills" "$base_dir/rules" "$base_dir/hooks/scripts" "$base_dir/scripts"
 
   for skill_path in "$REPO_DIR"/skills/*; do
     [[ -d "$skill_path" ]] || continue
     skill_name="$(basename "$skill_path")"
-    link_or_copy "$skill_path" "$base_dir/skills/$skill_name"
+    if [[ "$MODE" == "copy" ]]; then
+      local stage
+      stage="$(mktemp -d)"
+      cp -R "$skill_path" "$stage/$skill_name"
+      rewrite_script_paths "$stage/$skill_name" "$skills_prefix"
+      link_or_copy "$stage/$skill_name" "$base_dir/skills/$skill_name"
+      rm -rf "$stage"
+    else
+      link_or_copy "$skill_path" "$base_dir/skills/$skill_name"
+    fi
   done
 
   link_or_copy "$REPO_DIR/rules/code-hygiene.md" "$base_dir/rules/code-hygiene.md"
@@ -193,12 +217,12 @@ if [[ "$SCOPE" == "project" ]]; then
   BACKUP_ROOT="$PROJECT_DIR/.agentic-install-backups/$STAMP"
 
   if [[ "$TARGET" == "agy" || "$TARGET" == "all" ]]; then
-    install_into_dir "$PROJECT_DIR/.agents" "true"
+    install_into_dir "$PROJECT_DIR/.agents" "true" ".agents/skills"
     echo "✅ Installed for Antigravity & Gemini CLI -> $PROJECT_DIR/.agents/ ($MODE)"
   fi
 
   if [[ "$TARGET" == "claude" || "$TARGET" == "all" ]]; then
-    install_into_dir "$PROJECT_DIR/.claude" "false"
+    install_into_dir "$PROJECT_DIR/.claude" "false" ".claude/skills"
     echo "✅ Installed for Claude Code              -> $PROJECT_DIR/.claude/ ($MODE)"
     claude_hooks_step "$PROJECT_DIR/.claude/settings.json"
   fi
@@ -208,6 +232,12 @@ if [[ "$SCOPE" == "project" ]]; then
   link_or_copy "$REPO_DIR/scripts/init_worktree.py" "$PROJECT_DIR/scripts/init_worktree.py"
   echo "✅ Installed Worktree Initializer         -> $PROJECT_DIR/scripts/init-worktree.sh ($MODE)"
 
+  if [[ ! -e "$PROJECT_DIR/.agentic/project.json" ]]; then
+    mkdir -p "$PROJECT_DIR/.agentic"
+    cp "$REPO_DIR/templates/project.example.json" "$PROJECT_DIR/.agentic/project.json"
+    echo "📝 Created $PROJECT_DIR/.agentic/project.json — fill in app_pkg, apk_glob and tasks (README §4.4)."
+  fi
+
   if [[ "$UPDATE_GITIGNORE" == "true" ]]; then
     update_project_gitignore "$PROJECT_DIR"
   fi
@@ -216,12 +246,12 @@ elif [[ "$SCOPE" == "global" ]]; then
   BACKUP_ROOT="$HOME/.agentic-install-backups/$STAMP"
 
   if [[ "$TARGET" == "agy" || "$TARGET" == "all" ]]; then
-    install_into_dir "$HOME/.gemini/config" "true"
+    install_into_dir "$HOME/.gemini/config" "true" "$HOME/.gemini/config/skills"
     echo "✅ Installed globally for Antigravity & Gemini CLI -> $HOME/.gemini/config/ ($MODE)"
   fi
 
   if [[ "$TARGET" == "claude" || "$TARGET" == "all" ]]; then
-    install_into_dir "$HOME/.claude" "false"
+    install_into_dir "$HOME/.claude" "false" "$HOME/.claude/skills"
     echo "✅ Installed globally for Claude Code              -> $HOME/.claude/ ($MODE)"
     claude_hooks_step "$HOME/.claude/settings.json" "--global"
   fi

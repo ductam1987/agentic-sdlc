@@ -1,0 +1,11 @@
+{
+  "app_pkg": "",
+  "splash_activity": "",
+  "apk_glob": "",
+  "tasks": {
+    "assemble": "",
+    "unit_test": "",
+    "lint": ""
+  },
+  "secret_paths": []
+}

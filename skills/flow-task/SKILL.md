@@ -76,8 +76,8 @@ Wait for user decision. Record user response under **Decision & Step Ladder**.
 5. **Scope Check:** Run `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` (ignore `plans/`, `.maestro/`) against the Direct Impact Allowlist. Max 300 lines diff (excluding `res/`).
 6. **Unit Tests & Decoupled Compile:**
    - Add unit tests for new logic (at most 1 test file per step).
-   - Run project linter (`ktlintCheck`, `spotlessCheck`, or `detekt`).
-   - **Decoupled Compile:** Run `./gradlew assembleDebug` (generates APK artifact only, zero device touch). Build failure → fix once; if it fails again, stop.
+   - Run the project linter: `tasks.lint` from `.agentic/project.json`, else whichever of `ktlintCheck`, `spotlessCheck`, `detekt` the build defines. None defined → say so and continue.
+   - **Decoupled Compile:** Run `tasks.assemble` from `.agentic/project.json` (default `./gradlew assembleDebug`; generates APK artifact only, zero device touch). Build failure → fix once; if it fails again, stop.
 
 ---
 

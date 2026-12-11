@@ -8,13 +8,14 @@ Khi các trợ lý AI phát triển phần mềm tiến hóa từ việc gợi �
 
 - **1 Quy Tắc Nền Luôn Bật (`rules/code-hygiene.md`)**: Tự động áp dụng thiết kế SOLID tinh gọn (trước khi code), chuẩn comment "Why-only" (trong khi code), và dọn rác YAGNI (sau khi code) trên mọi dòng code mà không cần gọi lệnh.
 - **1 Chốt Chặn Hook Cơ Học (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Chạy dưới 20ms với chi phí 0 token trước khi AI ghi file hoặc chạy lệnh bash, chặn cứng 100% hành vi `import android.*` trong `/domain/`, viết Maestro YAML sai chuẩn (`point:` hoặc thiếu assert), và gọi `maestro test` thô gây tràn token.
-- **10 Agent Skills Chuyên Biệt (`skills/`)** chuẩn hóa theo các pha của vòng đời phát triển phần mềm (SDLC):
+- **11 Agent Skills Chuyên Biệt (`skills/`)** chuẩn hóa theo các pha của vòng đời phát triển phần mềm (SDLC):
   - **`plan-*`**: Chuẩn hóa yêu cầu & Lập kế hoạch kiến trúc (`plan-feature`, `plan-slicing`).
   - **`code-*`**: Bóc tách tầng nghiệp vụ thuần Kotlin (`code-domain`).
   - **`guard-*`**: Kiểm soát bán kính rủi ro & khóa vành đai an toàn (`guard-blast`).
   - **`test-*`**: Điều tra lỗi, soạn thảo kịch bản & chạy test trên thiết bị (`test-hunter`, `test-author`, `test-runner`).
   - **`flow-*`**: Nhạc trưởng điều phối tự động hóa khép kín (`flow-bug`).
   - **`ship-*`**: Kiểm toán diff & xuất xưởng Merge Request (`ship-mr`).
+  - **`context-*`**: File chỉ dẫn của dự án & memory bank có giới hạn dung lượng (`context-init`).
 
 ---
 

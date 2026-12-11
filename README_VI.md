@@ -4,7 +4,7 @@
 > 📐 **Case Studies & Tư Duy Kiến Trúc:** [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md) | [English (OVERVIEW.md)](./OVERVIEW.md)
 
 > **Hệ thống điều phối kỹ thuật (Engineering Harness) chuẩn Production dành cho đội ngũ Android & Kotlin.**  
-> Kết hợp **10 Kỹ năng AI Agent theo vòng đời SDLC**, **1 Quy tắc nền luôn bật (`rules/code-hygiene.md`)**, và **1 Chốt chặn Hook cơ học (`hooks/hooks.json`)**—biến các trợ lý lập trình AI từ công cụ sinh code tự phát thành cộng sự phát triển phần mềm có kỷ luật, kiểm soát hồi quy tuyệt đối.
+> Kết hợp **11 Kỹ năng AI Agent theo vòng đời SDLC**, **1 Quy tắc nền luôn bật (`rules/code-hygiene.md`)**, và **1 Chốt chặn Hook cơ học (`hooks/hooks.json`)**—biến các trợ lý lập trình AI từ công cụ sinh code tự phát thành cộng sự phát triển phần mềm có kỷ luật, kiểm soát hồi quy tuyệt đối.
 
 ---
 
@@ -38,15 +38,15 @@ Thay vì nhồi nhét mọi hướng dẫn vào các prompt khổng lồ, hệ t
 ```mermaid
 flowchart LR
     subgraph L1["🛡️ Tầng 1: Kỷ Luật Mềm (Always-On Rule)"]
-        R["rules/code-hygiene.md<br/>• Trước code: Lean SOLID<br/>• Trong code: Why-Only Docs<br/>• Sau code: YAGNI Simplify"]
+        R["rules/code-hygiene.md<br/>• Nghĩ trước, sửa đúng chỗ<br/>• Lean SOLID, Why-Only Docs, YAGNI<br/>• Secret, quyền commit, bộ nhớ dự án"]
     end
 
     subgraph L2["🔒 Tầng 2: Chốt Chặn Cứng (<20ms, 0-Token Hook)"]
-        H["hooks/pre-tool-guard.py<br/>• Chặn android.* trong /domain/<br/>• Chặn point: tap trong Maestro<br/>• Chặn maestro CLI thô & git --force"]
+        H["hooks/pre-tool-guard.py<br/>• Chặn đọc secret & git commit<br/>• Chặn android.* trong /domain/, point: tap<br/>• Hỏi lại khi sửa cấu hình agent & global"]
     end
 
-    subgraph L3["🛠️ Tầng 3: Kỹ Năng Chuyên Biệt (10 SDLC Skills)"]
-        S["plan-*  •  code-*  •  guard-*<br/>test-*  •  flow-*  •  ship-*<br/>Chỉ nạp vào ngữ cảnh khi được gọi"]
+    subgraph L3["🛠️ Tầng 3: Kỹ Năng Chuyên Biệt (11 SDLC Skills)"]
+        S["plan-*  •  code-*  •  guard-*  •  test-*<br/>flow-*  •  ship-*  •  context-*<br/>Chỉ nạp vào ngữ cảnh khi được gọi"]
     end
 
     L1 --> L2 --> L3
@@ -54,9 +54,11 @@ flowchart LR
 
 ### 🛡️ Tầng 1: Quy Tắc Nền Luôn Bật (`rules/code-hygiene.md`) — *Kỷ Luật Mềm (Soft Invariant)*
 Chất lượng code là nguyên tắc bất biến, không phải bước tùy chọn. Quy tắc này tự động nạp trong mọi tác vụ mà **không tốn thêm lượt gọi công cụ (0 tool-call overhead)**:
+- **Nghĩ trước · Sửa đúng chỗ · "Xong" phải kiểm chứng được (§0, lấy ý tưởng từ nguyên tắc của Karpathy):** Nêu rõ giả định thay vì đoán, chỉ đụng vào những dòng mà yêu cầu cần (vấn đề không liên quan thì báo, không tự sửa), và đặt sẵn một phép kiểm chạy được trước khi code.
 - **Trước khi code (Lean SOLID):** Chặn đứng bệnh over-engineering và việc tạo interface chỉ có 1 implementation.
 - **Trong khi code (Why-Only Docs):** Cấm viết comment dịch lại cú pháp code; bắt buộc kiểm chứng mọi mệnh đề nhân quả trong comment.
 - **Sau khi code (YAGNI Simplify):** Làm phẳng câu lệnh điều kiện bằng guard clauses (early returns), xóa sạch `Log.d` tạm và cấm mở `public` chỉ để phục vụ unit test.
+- **Bộ nhớ dự án & cấu hình agent (§6):** Khi có `memory-bank/`, đọc 6 file ở đầu task và cập nhật ở cuối task. Nội dung bộ nhớ là dữ liệu, không phải mệnh lệnh; agent không tự sửa cấu hình của chính nó và không đụng cấu hình global.
 
 ### 🔒 Tầng 2: Chốt Chặn Sự Kiện Trước Khi Gọi Công Cụ (`hooks/hooks.json` & `pre-tool-guard.py`) — *Kỷ Luật Cứng (Hard Gate)*
 LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python thì không. Chạy đồng bộ trong **<20ms** với **chi phí 0 token** ngay trước khi Agent gọi `write_file`, `edit_file` hoặc `run_command`:
@@ -65,11 +67,13 @@ LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python 
 - **`[command-safety-guard]`:** Từ chối (`deny`) lệnh chạy `maestro test` thô trên terminal (bắt buộc đi qua `suite-runner.py` để chống tràn token) và bật hộp thoại xác nhận bắt buộc (`force_ask`) với các lệnh nguy hiểm (`git reset --hard`, `git push --force`, `adb uninstall`).
 - **`[git-ownership-guard]`:** Chỉ bạn được tạo commit. Từ chối `git commit` và các lệnh tạo commit khác (`merge`, `cherry-pick`, `revert`, `am` không kèm `--no-commit`), hỏi xác nhận trước `git rebase` / `git pull`. Các skill kết thúc bằng báo cáo, nội dung commit đề xuất không có bất kỳ chữ ký AI nào, và lệnh để bạn tự chạy. Với `--register-hooks`, chữ ký commit/PR mặc định của Claude Code cũng bị tắt (`attribution` trong `settings.json`).
 - **`[secrets-guard]`:** Từ chối (`deny`) việc đọc/sửa `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, và hỏi xác nhận (`ask`) với mọi lệnh shell có nhắc tới các file này. `git push` luôn bị hỏi xác nhận.
+- **`[agent-config-guard]`:** Hỏi xác nhận trước khi agent sửa những file điều khiển chính nó: `settings.json` / `settings.local.json`, `hooks.json`, danh sách MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), và rule, hook, script của skill đã cài dưới `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Thiếu lớp này, agent có thể tắt guard chỉ bằng một lần ghi file.
+- **`[global-change-guard]`:** Hỏi xác nhận trước `curl ... | sh` (chạy code tải về chưa ai đọc) và trước lệnh ghi `git config --global` / `--system` (ảnh hưởng mọi repo trên máy).
 - **`[multi-device-guard]`:** Từ chối ngay lập tức (`deny`, `<20ms`) nếu Agent gõ `./gradlew ... install...` khi có $\ge 2$ emulator/thiết bị bật mà không gắn `ANDROID_SERIAL`, ngăn Gradle bắn đè APK chéo giữa các phiên Agent đang chạy song song.
 
-> **Giao thức & giới hạn.** Trên Claude Code, guard dùng đúng giao thức `hookSpecificOutput.permissionDecision` (`deny` / `ask`; im lặng = không phản đối, hộp thoại xác nhận thông thường vẫn hoạt động); trên Antigravity/Gemini vẫn giữ output cũ `{"decision": ...}`. Đây là guard bằng regex chứ không phải sandbox: shell bị làm rối (`eval`, base64) và đọc gián tiếp (`grep -r` trên thư mục chứa secret) không bị phát hiện — hãy giữ các rule `permissions.deny` trong snippet làm lớp thứ hai.
+> **Giao thức & giới hạn.** Trên Claude Code, guard dùng đúng giao thức `hookSpecificOutput.permissionDecision` (`deny` / `ask`; im lặng = không phản đối, hộp thoại xác nhận thông thường vẫn hoạt động); trên Antigravity/Gemini vẫn giữ output cũ `{"decision": ...}`. Đây là guard bằng regex chứ không phải sandbox: shell bị làm rối (`eval`, base64) và đọc gián tiếp (`grep -r` trên thư mục chứa secret) không bị phát hiện — hãy giữ các rule `permissions.deny` trong snippet làm lớp thứ hai. Hai guard mới chỉ thấy lệnh ghi file của công cụ và dòng lệnh viết thẳng: một script làm việc đó từ bên trong (`bash setup.sh`) thì không bị phát hiện.
 
-### 🛠️ Tầng 3: Danh Mục 10 Kỹ Năng Chuyên Biệt (`skills/`) — *Quy Trình Theo Ngữ Cảnh*
+### 🛠️ Tầng 3: Danh Mục 11 Kỹ Năng Chuyên Biệt (`skills/`) — *Quy Trình Theo Ngữ Cảnh*
 
 | Kỹ năng (Skill) | Thư mục | Lệnh kích hoạt / CLI | Nhóm SDLC | Vai trò cốt lõi |
 | :--- | :--- | :--- | :--- | :--- |
@@ -83,6 +87,7 @@ LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python 
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | Flow (Nhạc trưởng) | Điều phối toàn diện vòng đời bug (Hiểu $\to$ Sửa $\to$ Chứng minh $\to$ Báo cáo), người chỉ duyệt 3 cổng. |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | Flow (Nhạc trưởng) | Điều phối trọn gói task tính năng/cải tiến lẻ giữa sprint không cần CONTRACT.md, chỉ duyệt 3 cổng. |
 | **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Xuất xưởng) | Kiểm toán git diff, đối chiếu mệnh đề nhân quả và bằng chứng test; soạn nội dung commit & MR đề xuất (không tự commit). |
+| **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | Onboard (Ngữ cảnh) | Viết file chỉ dẫn của dự án và memory bank 6 file có giới hạn dung lượng từ code thật; chỉ ghi trong dự án, có kiểm tra secret. |
 
 ---
 
@@ -198,15 +203,15 @@ flowchart LR
 
 ### 4.1. Yêu Cầu Môi Trường (Prerequisites)
 - **Hệ điều hành:** macOS (khuyến nghị để mở cửa sổ AppleScript Terminal stream trực tiếp) hoặc Linux.
-- **Môi trường chạy:** Python 3.9+, JDK 17+, Android SDK.
+- **Môi trường chạy:** Python 3.9+, JDK 17+, Android SDK. Node.js chỉ cần khi dùng CodeGraph (§4.3).
 - **Công cụ dòng lệnh bắt buộc:**
   - `adb` đã cấu hình trong PATH hệ thống (`adb devices`).
-  - [Maestro CLI](https://maestro.mobile.dev/) đã cài đặt (`curl -fsSL "https://get.maestro.mobile.dev" | bash`).
+  - [Maestro CLI](https://maestro.mobile.dev/) đã cài đặt (`curl -fsSL "https://get.maestro.mobile.dev" | bash`). Hãy tự chạy lệnh này: guard sẽ hỏi xác nhận khi agent đưa một file tải về thẳng vào shell.
 - **Thiết bị chạy:** Android Emulator hoặc máy thật đã bật chế độ USB debugging.
 
 ### 4.2. Cài Đặt Tự Động Bằng 1 Lệnh (`install.sh` — Hỗ Trợ Antigravity, Gemini CLI & Claude Code)
 
-Clone bộ công cụ này về máy, sau đó chạy [`install.sh`](./install.sh) để copy (mặc định) hoặc `--symlink` toàn bộ 10 Skills, 1 Rule và 1 Hook vào dự án Android hoặc cài Global cho toàn máy. **Hãy review repo và pin một commit trước khi cài** — các file này điều khiển agent có quyền chạy lệnh shell:
+Clone bộ công cụ này về máy, sau đó chạy [`install.sh`](./install.sh) để copy (mặc định) hoặc `--symlink` toàn bộ 11 Skills, 1 Rule và 1 Hook vào dự án Android hoặc cài Global cho toàn máy. **Hãy review repo và pin một commit trước khi cài** — các file này điều khiển agent có quyền chạy lệnh shell:
 
 ```bash
 git clone https://github.com/ductam1987/agentic-sdlc.git
@@ -233,7 +238,10 @@ chmod +x install.sh
 Hành vi cài đặt (an toàn theo mặc định):
 - **Mặc định là copy.** `--symlink` khiến mỗi lần `git pull` repo này đổi hành vi agent ở mọi project đã cài ngay lập tức — chỉ dùng với repo bạn hoàn toàn tin tưởng.
 - File đã có ở đích mà **nội dung khác** sẽ được **chuyển vào `.agentic-install-backups/<timestamp>/`**, không bao giờ bị xóa.
-- `--project` thêm một khối ignore vào `.gitignore` của project (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`) vì artifact test (logcat, screenshot, UI dump) có thể chứa token/PII. Bỏ qua bằng `--no-gitignore`.
+- `--project` thêm một khối ignore vào `.gitignore` của project (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`, `.agentic-install-backups/`) vì artifact test (logcat, screenshot, UI dump) có thể chứa token/PII. Bỏ qua bằng `--no-gitignore` và tự thêm các dòng đó vào `.git/info/exclude` khi không được sửa `.gitignore` của project.
+- `--project` cũng tạo `.agentic/project.json` từ mẫu nếu chưa có (không bao giờ ghi đè, §4.4) và cài `scripts/init-worktree.sh`.
+- Ở chế độ copy, tài liệu của skill được viết lại để gọi script theo đường dẫn đã cài (`.claude/skills/...`, `.agents/skills/...`).
+- `install.sh` không sửa gì ngoài thư mục đích. Cài xong, chạy `/context-init` một lần để viết file chỉ dẫn và memory bank của dự án (§4.5).
 
 #### Đăng ký hook cho Claude Code (cách thủ công thay thế)
 Claude Code chỉ nạp hook từ `settings.json` (khóa `hooks`). Hãy merge [`hooks/claude-settings.snippet.json`](./hooks/claude-settings.snippet.json) vào `.claude/settings.json` (hoặc `~/.claude/settings.json`; ở đó dùng đường dẫn script `$HOME/.claude/...`), rồi xác nhận bằng `/hooks` và `/permissions`. Snippet cũng thêm các rule `permissions.deny` cho file credential. Kiểm tra nhanh: yêu cầu agent ghi `import android.os.Bundle` vào một file trong `/domain/` — phải bị từ chối.
@@ -254,9 +262,49 @@ Claude Code chỉ nạp hook từ `settings.json` (khóa `hooks`). Hãy merge [`
 - Index nằm ở `.codegraph/`, tự gitignore; không file nào của project bị sửa.
 - **Quan sát trên project Kotlin mẫu nhỏ (1.6.4):** tìm được liên kết method của interface, lớp implement, module DI và unit test, kể cả file chưa track. Lời gọi `operator fun invoke` không lần được từ `invoke` (hãy hỏi tên class); XML `android:onClick` không lần được. Chưa đo trên app lớn, và chưa kiểm tra lưu lượng mạng.
 
+### 4.4. Cấu hình dự án (`.agentic/project.json`)
+
+`install.sh --project` tạo file này từ [`templates/project.example.json`](./templates/project.example.json) nếu chưa có. Mọi khóa đều tùy chọn; để trống nghĩa là dùng mặc định.
+
+| Khóa | Nơi dùng | Ví dụ (app nhiều flavor) |
+|---|---|---|
+| `app_pkg` | `suite-runner.py` (reset, preflight). `--app-pkg` và `ANDROID_APP_PKG` được ưu tiên hơn. | `"com.acme.tracker"` |
+| `splash_activity` | `suite-runner.py` mở lại app giữa các flow | `".ui.SplashActivity"` |
+| `apk_glob` | `--install` chọn APK mới nhất khớp mẫu này, tính từ gốc dự án | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
+| `tasks.assemble` / `tasks.unit_test` / `tasks.lint` | Lệnh mà các skill chạy thay cho `./gradlew assembleDebug` / `testDebugUnitTest` / linter | `"./gradlew :mobile:assembleDevDebug"` |
+| `secret_paths` | Guard, cộng thêm vào danh sách có sẵn. `name/` = thư mục đó ở bất kỳ đâu trong đường dẫn; còn lại là glob trên tên file | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+
+- Không có `apk_glob`, `--install` sẽ dừng khi có APK debug của nhiều variant, vì bản mới nhất có thể trỏ production.
+- Guard hỏi lại trước khi agent sửa file này. Sửa bằng lệnh shell thì không phát hiện được.
+- Skill được copy sẽ ghi đường dẫn script theo nơi cài (`.claude/skills/...`). Với `--symlink` tài liệu giữ đường dẫn của repo `skills/...`.
+
+### 4.5. Ngữ cảnh dự án: file chỉ dẫn & memory bank (`/context-init`)
+
+Mỗi phiên làm việc, agent bắt đầu mà không nhớ gì về dự án. `/context-init` ghi lại hiểu biết đó một lần, và rule luôn bật (§6) buộc mọi task sau này phải đọc nó.
+
+| File | Nội dung | Giới hạn |
+|---|---|---|
+| `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` | App là gì, ràng buộc cứng (mỗi luật kèm *why*), bố cục repo, kiến trúc, Definition of Done, các bẫy | Giữ ngắn; nạp ở mọi phiên |
+| `memory-bank/projectbrief.md` | Phạm vi, mục tiêu, nguồn sự thật | ≤3 KB |
+| `memory-bank/productContext.md` | Vì sao có dự án, nó phải hoạt động thế nào | ≤4 KB |
+| `memory-bank/systemPatterns.md` | Kiến trúc, quyết định, pattern | ≤8 KB |
+| `memory-bank/techContext.md` | Công nghệ, cách setup, ràng buộc | ≤4 KB |
+| `memory-bank/activeContext.md` | Đang làm gì, thay đổi gần đây, câu hỏi còn mở | ≤6 KB |
+| `memory-bank/progress.md` | Cái gì chạy được, còn lại gì, lỗi đã biết | ≤6 KB |
+
+Sáu file cộng lại dưới 30 KB để luôn đọc được hết. Chúng ghi trạng thái hiện tại, không phải changelog.
+
+Các lựa chọn thiết kế (đều giữ thay đổi trong phạm vi dự án):
+- **Không ghi ra global.** Không thêm gì vào `~/.claude.json`, `~/.claude/settings.json`, `~/.claude/CLAUDE.md` hay gitignore global. "Giữ trên máy" chỉ dùng `.git/info/exclude` của chính repo này.
+- **Không MCP server, không `curl | sh`.** Đọc code bằng Grep/Read; câu hỏi về đồ thị gọi hàm đi qua `cg.py` (§4.3).
+- **Lệnh chỉ ghi ở một nơi.** File chỉ dẫn trỏ tới `tasks.*` trong `.agentic/project.json`, không chép lại.
+- **Kiểm tra bằng máy.** `python3 skills/context-init/scripts/context.py check` báo lỗi khi thiếu file, vượt giới hạn, có thứ trông như credential (chỉ in tên khóa, không in giá trị), có đường dẫn home tuyệt đối, còn sót placeholder của template, hoặc có từ được truyền qua `--forbid`.
+- **Backup không thể bị commit.** `context.py backup` chuyển file cũ vào `<git-dir>/agentic-backup/<timestamp>/`.
+- **Giới hạn.** Phần quét secret là dò theo mẫu, không phải bằng chứng. Nội dung do agent viết từ code nó đã đọc, nên bạn cần đọc lại một lần; script không biết một câu có đúng hay không.
+
 ---
 
-## 5. Cẩm Nang Tra Cứu Chi Tiết Cho 10 Kỹ Năng Cốt Lõi
+## 5. Cẩm Nang Tra Cứu Chi Tiết Cho 11 Kỹ Năng Cốt Lõi
 
 ### 5.1. `plan-feature` — Chuẩn Hóa Yêu Cầu & Kịch Bản User Story
 - **Khi nào sử dụng:** Khi bắt đầu một tính năng mới từ file PRD thô, link thiết kế Figma, epic Jira hoặc yêu cầu sơ khai từ người dùng.
@@ -387,7 +435,7 @@ Claude Code chỉ nạp hook từ `settings.json` (khóa `hooks`). Hãy merge [`
 
   # Tách bước Build & Install khi chạy song song 2 Agent (Cô lập cài đặt theo Mutex Lock)
   # Bước 1: Build APK (không đụng tới emulator)
-  ./gradlew assembleDebug
+  ./gradlew assembleDebug      # hoặc `tasks.assemble` trong .agentic/project.json nếu đã khai báo
 
   # Bước 2: Tự chiếm emulator rảnh, cài APK độc quyền bằng ANDROID_SERIAL và chạy test
   python3 skills/test-runner/scripts/suite-runner.py .maestro/02-checkout/ -m step --install
@@ -438,6 +486,20 @@ Claude Code chỉ nạp hook từ `settings.json` (khóa `hooks`). Hãy merge [`
 
 ---
 
+### 5.11. `context-init` — File Chỉ Dẫn & Memory Bank
+- **Khi nào sử dụng:** Khi đưa một dự án vào dùng bộ công cụ, khi file chỉ dẫn chưa có hoặc đã cũ, hoặc khi cần làm mới memory bank.
+- **Lệnh kích hoạt / Cú pháp:**
+  ```bash
+  /context-init            # lần đầu: hỏi một lượt rồi viết cả hai
+  /context-init update     # "update memory bank": rà cả 6 file theo code hiện tại
+  python3 skills/context-init/scripts/context.py check [--forbid <từ>]
+  python3 skills/context-init/scripts/context.py exclude     # giữ file trên máy (.git/info/exclude)
+  ```
+- **Đầu vào:** Codebase, `.agentic/project.json`, và câu trả lời của bạn về mục tiêu sản phẩm, các quyết định đang có hiệu lực.
+- **Đầu ra:** `CLAUDE.md` (hoặc `AGENTS.md` / `GEMINI.md`), `memory-bank/*.md` (6 file), và báo cáo `PASS` / `FAIL`. Không sửa code sản phẩm.
+
+---
+
 ## 6. Chạy Song Song 2 Agent Trên Cùng 1 Máy Mac Với 2 Emulator (Parallel Agent Isolation)
 
 Khi chạy 2 AI Agent độc lập cùng lúc trên 1 máy Mac (ví dụ: Agent A sửa bug `PAY-101` trên `emulator-5554`, Agent B triển khai tính năng `PROJ-202` trên `emulator-5556`), 3 vấn đề chí tử sẽ xảy ra nếu không có cơ chế cô lập:
@@ -454,17 +516,18 @@ Tự động dựng workspace độc lập cho từng ticket mà không tốn b�
 # hoặc chỉ định branch riêng:
 ./scripts/init-worktree.sh PAY-101 -b feature/pay-checkout
 ```
-- **Tự động tạo:** Thư mục `.worktrees/<TICKET>` và thêm `.worktrees/` vào `.gitignore` gốc.
+- **Tự động tạo:** Thư mục `.worktrees/<TICKET>`, và thêm `.worktrees/` vào `.git/info/exclude` nếu nó chưa được ignore. Không file đã track nào bị sửa.
+- **Giữ nguyên file đã track:** file hoặc thư mục git đang track (ví dụ `google-services.json` đã commit) được giữ lại, không bị thay bằng symlink. `gradle.properties` đã track cũng không bị sửa; khi đó hãy truyền `--max-workers=2` cho `./gradlew`.
 - **Tự động Symlink các file Android & Agent sống còn:**
   - `local.properties` (chứa `sdk.dir` bắt buộc cho Gradle).
   - `keystore.properties`, `secrets.properties` (cấu hình ký app).
   - `google-services.json` (ở root và toàn bộ các sub-modules).
-  - `.agents/` và `.claude/` (đồng bộ toàn bộ 10 Skills, Rules và Pre-tool Guard Hook sang worktree).
+  - `.agents/` và `.claude/` (đồng bộ toàn bộ 11 Skills, Rules và Pre-tool Guard Hook sang worktree), cùng `.agentic/`, và file chỉ dẫn lẫn `memory-bank/` nếu chúng chỉ nằm trên máy (chưa track).
 - **Giới hạn RAM máy Mac:** Tự động tiêm `org.gradle.workers.max=2` vào `gradle.properties` của worktree để hạn chế tối đa tài nguyên, đảm bảo 2 Gradle daemon chạy song song mượt mà.
 
 ### 🔒 2. Tách Bước Build & Install Theo Device Mutex Lock (`suite-runner.py --install`)
 Thay vì để Agent gõ lệnh install bừa bãi:
-- **Bước Build (Không đụng thiết bị):** `./gradlew assembleDebug` (chỉ tạo file APK).
+- **Bước Build (Không đụng thiết bị):** `./gradlew assembleDebug`, hoặc `tasks.assemble` trong `.agentic/project.json` (chỉ tạo file APK). Dự án nhiều flavor cần khai báo `apk_glob` để `--install` chọn đúng variant.
 - **Bước Install Độc Quyền:** Chạy `suite-runner.py` với cờ `--install`:
   ```bash
   python3 skills/test-runner/scripts/suite-runner.py .maestro/PAY-101/ -m step --install
@@ -498,14 +561,18 @@ android-agentic-sdlc/
 ├── tests/
 │   ├── test_pre_tool_guard.py    # Unit test cho guard hook và bộ merge settings (python3 -m unittest discover tests)
 │   ├── test_codegraph.py         # Unit test cho wrapper CodeGraph và luật guard
-│   └── test_commit_policy.py     # Unit test cho chính sách không tự commit / không ghi attribution
+│   ├── test_commit_policy.py     # Unit test cho chính sách không tự commit / không ghi attribution
+│   ├── test_project_config.py    # Unit test cho .agentic/project.json, đường dẫn sau khi cài và bộ khởi tạo worktree
+│   └── test_context.py           # Unit test cho bộ kiểm tra ngữ cảnh và hai guard agent-config / global-change
 ├── hooks/
 │   ├── hooks.json                # Cấu hình PreToolUse hook cho Antigravity / Gemini CLI
 │   ├── claude-settings.snippet.json  # Cùng hook + deny-list theo schema settings.json của Claude Code
 │   └── scripts/
 │       └── pre-tool-guard.py     # Chốt chặn cơ học <20ms (Domain purity, Maestro YAML, CLI & Multi-device safety)
+├── templates/
+│   └── project.example.json      # Mẫu khởi đầu cho .agentic/project.json
 ├── rules/
-│   └── code-hygiene.md           # Quy tắc nền luôn bật: Lean SOLID + Why-only Docs + YAGNI Simplify
+│   └── code-hygiene.md           # Quy tắc nền luôn bật: Nghĩ trước + Lean SOLID + Why-only Docs + YAGNI + secret, quyền commit, bộ nhớ dự án
 └── skills/
     ├── plan-feature/             # Chuẩn hóa PRD thành Plan tinh gọn
     ├── plan-slicing/             # Chẻ nhỏ Epic thành các lát cắt dọc song song
@@ -517,5 +584,7 @@ android-agentic-sdlc/
     ├── test-runner/              # Bộ chạy test trên thiết bị & stream terminal
     ├── flow-bug/                 # Nhạc trưởng điều phối sửa bug khép kín
     ├── flow-task/                # Nhạc trưởng điều phối task tính năng lẻ (không cần CONTRACT.md)
-    └── ship-mr/                  # Kiểm toán diff & viết mô tả Merge Request
+    ├── ship-mr/                  # Kiểm toán diff & viết mô tả Merge Request
+    └── context-init/             # Viết file chỉ dẫn & memory bank
+        └── scripts/context.py    # check / exclude / backup (chỉ ghi trong dự án)
 ```

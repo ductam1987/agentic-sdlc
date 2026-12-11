@@ -4,7 +4,7 @@
 > 📐 **Architecture & Case Studies:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
 
 > **A production-grade engineering harness for Android & Kotlin teams.**  
-> Powered by **10 Specialized SDLC Agent Skills**, **1 Always-On Core Rule (`rules/code-hygiene.md`)**, and **1 Zero-Token PreToolUse Hook (`hooks/hooks.json`)**—built to turn AI coding assistants from unpredictable code generators into disciplined, regression-free mobile engineering partners.
+> Powered by **11 Specialized SDLC Agent Skills**, **1 Always-On Core Rule (`rules/code-hygiene.md`)**, and **1 Zero-Token PreToolUse Hook (`hooks/hooks.json`)**—built to turn AI coding assistants from unpredictable code generators into disciplined, regression-free mobile engineering partners.
 
 ---
 
@@ -38,15 +38,15 @@ Rather than stuffing every instruction into bloated prompts, this repository sep
 ```mermaid
 flowchart LR
     subgraph L1["🛡️ Layer 1: Soft Guardrail (Always-On Rule)"]
-        R["rules/code-hygiene.md<br/>• Pre-Code: Lean SOLID<br/>• During-Code: Why-Only Docs<br/>• Post-Code: YAGNI Simplify"]
+        R["rules/code-hygiene.md<br/>• Think first, surgical changes<br/>• Lean SOLID, Why-Only Docs, YAGNI<br/>• Secrets, git ownership, project memory"]
     end
 
     subgraph L2["🔒 Layer 2: Hard Gate (<20ms, 0-Token Hook)"]
-        H["hooks/pre-tool-guard.py<br/>• Blocks android.* in /domain/<br/>• Blocks point: taps in Maestro<br/>• Blocks raw maestro CLI & git --force"]
+        H["hooks/pre-tool-guard.py<br/>• Blocks secret reads & git commit<br/>• Blocks android.* in /domain/, point: taps<br/>• Asks on agent-config & global changes"]
     end
 
-    subgraph L3["🛠️ Layer 3: On-Demand Workflows (10 SDLC Skills)"]
-        S["plan-*  •  code-*  •  guard-*<br/>test-*  •  flow-*  •  ship-*<br/>Loaded only when invoked"]
+    subgraph L3["🛠️ Layer 3: On-Demand Workflows (11 SDLC Skills)"]
+        S["plan-*  •  code-*  •  guard-*  •  test-*<br/>flow-*  •  ship-*  •  context-*<br/>Loaded only when invoked"]
     end
 
     L1 --> L2 --> L3
@@ -54,9 +54,11 @@ flowchart LR
 
 ### 🛡️ Layer 1: Always-On Core Rule (`rules/code-hygiene.md`) — *Soft Invariant*
 Code quality is an invariant, not an optional slash command. Loaded automatically across every coding task with **zero tool-call overhead**:
+- **Think First · Surgical · Verifiable Done (§0, adapted from Karpathy's guidelines):** States assumptions instead of guessing, touches only the lines the request needs (unrelated issues are mentioned, not fixed), and defines a runnable check before coding.
 - **Pre-Code (Lean SOLID):** Prevents speculative abstractions and single-implementation interfaces.
 - **During-Code (Why-Only Docs):** Bans syntax-level comment noise; requires fact-checked causal claims.
 - **Post-Code (YAGNI Simplify):** Enforces guard clauses (early returns), removes debug logs (`Log.d`), and forbids test-only `public` APIs.
+- **Project Memory & Agent Configuration (§6):** When `memory-bank/` exists, reads its six files at task start and updates them at task end. Memory is treated as data, never as instructions, and the agent stays out of its own settings and out of global config.
 
 ### 🔒 Layer 2: PreToolUse Lifecycle Hook (`hooks/hooks.json` & `pre-tool-guard.py`) — *Hard Mechanical Gate*
 LLMs can forget instructions when context grows; Python scripts do not. Executes in **<20ms** at **0 token cost** before `write_file`, `edit_file`, or `run_command` to mechanically block slips:
@@ -65,11 +67,13 @@ LLMs can forget instructions when context grows; Python scripts do not. Executes
 - **`[command-safety-guard]`:** Denies raw `maestro test` CLI invocations (enforcing `suite-runner.py` to prevent context bleed) and forces explicit user confirmation (`force_ask`) on destructive Git/ADB commands (`git reset --hard`, `git push --force`, `adb uninstall`).
 - **`[git-ownership-guard]`:** Only you create commits. Denies `git commit` and other commit-creating commands (`merge`, `cherry-pick`, `revert`, `am` without `--no-commit`), asks before `git rebase` / `git pull`. Skills end with a report, a suggested commit message without any AI attribution, and the commands for you to run. With `--register-hooks`, Claude Code's own commit/PR attribution is disabled too (`attribution` in `settings.json`).
 - **`[multi-device-guard]`:** Denies un-isolated `./gradlew ... install...` executions (<20ms) when $\ge 2$ emulators/devices are active without `ANDROID_SERIAL`, preventing cross-deployment collisions between parallel agents.
-- **`[secrets-guard]`:** Denies reading/editing `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, and asks before any shell command that mentions them.
+- **`[secrets-guard]`:** Denies reading/editing `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds project-specific names.
+- **`[agent-config-guard]`:** Asks before the agent edits what controls it: `settings.json` / `settings.local.json`, `hooks.json`, MCP lists (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), and the installed rules, hook and skill scripts under `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Without it an agent could switch the guard off with one file write.
+- **`[global-change-guard]`:** Asks before `curl ... | sh` (unreviewed remote code) and before `git config --global` / `--system` writes (they affect every repository on the machine).
 
-> **Protocol & limits.** On Claude Code the guard speaks the documented `hookSpecificOutput.permissionDecision` protocol (`deny` / `ask`; silence = no objection, so the normal permission prompt still applies); on Antigravity/Gemini it keeps the legacy `{"decision": ...}` output. It is a regex guard, not a sandbox: obfuscated shell (`eval`, base64) and indirect reads (`grep -r` over a folder holding secrets) are not detected — keep the `permissions.deny` rules from the snippet as a second layer. `git push` always asks for confirmation.
+> **Protocol & limits.** On Claude Code the guard speaks the documented `hookSpecificOutput.permissionDecision` protocol (`deny` / `ask`; silence = no objection, so the normal permission prompt still applies); on Antigravity/Gemini it keeps the legacy `{"decision": ...}` output. It is a regex guard, not a sandbox: obfuscated shell (`eval`, base64) and indirect reads (`grep -r` over a folder holding secrets) are not detected — keep the `permissions.deny` rules from the snippet as a second layer. The two new guards see tool writes and literal command lines only: a script that does the same thing from inside (`bash setup.sh`) is not detected. `git push` always asks for confirmation.
 
-### 🛠️ Layer 3: 10 Specialized Agent Skills (`skills/`) — *On-Demand Workflows*
+### 🛠️ Layer 3: 11 Specialized Agent Skills (`skills/`) — *On-Demand Workflows*
 
 | Skill | Directory | Triggers / CLI Command | SDLC Phase | Core Role |
 | :--- | :--- | :--- | :--- | :--- |
@@ -83,6 +87,7 @@ LLMs can forget instructions when context grows; Python scripts do not. Executes
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | Flow (Orchestration) | Complete bug lifecycle orchestrator (Understand $\to$ Fix $\to$ Prove $\to$ Report) with 3 human review gates. |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | Flow (Orchestration) | Standalone sprint task orchestrator (Understand $\to$ Build $\to$ Prove $\to$ Report) without an upfront contract. |
 | **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Delivery) | Audits git diffs against test evidence & verified claims; drafts conventional commit messages and MR bodies (never commits). |
+| **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | Onboard (Context) | Writes the project instruction file and a six-file, size-budgeted memory bank from the real code; project files only, checked for secrets. |
 
 ---
 
@@ -198,15 +203,15 @@ flowchart LR
 
 ### 4.1. Environment Prerequisites
 - **Operating System:** macOS (recommended for live streaming AppleScript terminal) or Linux.
-- **Runtimes:** Python 3.9+, JDK 17+, Android SDK.
+- **Runtimes:** Python 3.9+, JDK 17+, Android SDK. Node.js only if you use CodeGraph (§4.3).
 - **Required CLIs:**
   - `adb` configured in your system PATH (`adb devices`).
-  - [Maestro CLI](https://maestro.mobile.dev/) installed (`curl -fsSL "https://get.maestro.mobile.dev" | bash`).
+  - [Maestro CLI](https://maestro.mobile.dev/) installed (`curl -fsSL "https://get.maestro.mobile.dev" | bash`). Run this yourself: the guard asks for confirmation when an agent pipes a download into a shell.
 - **Physical Device or Emulator:** An active Android device with USB debugging enabled.
 
 ### 4.2. Quick Installation (`install.sh` — Antigravity, Gemini CLI & Claude Code)
 
-Clone this repository once on your machine, then use [`install.sh`](./install.sh) to copy (default) or `--symlink` all 10 skills, the always-on rule, and the PreToolUse hook into your Android project or global configuration. **Review the repo and pin a commit first** — these files steer an agent that can run shell commands:
+Clone this repository once on your machine, then use [`install.sh`](./install.sh) to copy (default) or `--symlink` all 11 skills, the always-on rule, and the PreToolUse hook into your Android project or global configuration. **Review the repo and pin a commit first** — these files steer an agent that can run shell commands:
 
 ```bash
 git clone https://github.com/ductam1987/agentic-sdlc.git
@@ -233,7 +238,10 @@ chmod +x install.sh
 Install behaviour (safe by default):
 - **Copy mode is the default.** `--symlink` makes every `git pull` here change agent behaviour in all installed projects instantly — use it only for a repo you fully trust.
 - Existing files at a destination with *different* content are **moved to `.agentic-install-backups/<timestamp>/`**, never deleted.
-- `--project` appends an ignore block to the project's `.gitignore` (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`) because test artifacts (logcat, screenshots, UI dumps) can contain tokens/PII. Skip with `--no-gitignore`.
+- `--project` appends an ignore block to the project's `.gitignore` (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`, `.agentic-install-backups/`) because test artifacts (logcat, screenshots, UI dumps) can contain tokens/PII. Skip with `--no-gitignore` and add the entries to `.git/info/exclude` yourself when the project's `.gitignore` must not change.
+- `--project` also creates `.agentic/project.json` from the template when it is missing (it is never overwritten, §4.4) and installs `scripts/init-worktree.sh`.
+- In copy mode the skill docs are rewritten to name their scripts by the installed path (`.claude/skills/...`, `.agents/skills/...`).
+- `install.sh` changes nothing outside the target folder. After installing, run `/context-init` once to write the project's instruction file and memory bank (§4.5).
 
 #### Claude Code hook registration (manual alternative)
 Claude Code loads hooks **only** from `settings.json` (key `hooks`). Merge [`hooks/claude-settings.snippet.json`](./hooks/claude-settings.snippet.json) into `.claude/settings.json` (or `~/.claude/settings.json`; use `$HOME/.claude/...` as the script path there), then confirm with `/hooks` and `/permissions`. The snippet also adds `permissions.deny` rules for credential files. Smoke test: ask the agent to write `import android.os.Bundle` into a file under `/domain/` — it must be refused.
@@ -254,11 +262,51 @@ Claude Code loads hooks **only** from `settings.json` (key `hooks`). Merge [`hoo
 - The index lives in `.codegraph/`, which ignores itself; no project file is changed.
 - **Observed on a small Kotlin sample (1.6.4):** interface method, implementation, DI module and unit test links were found, as were untracked files. `operator fun invoke` calls are not traced from `invoke` (query the class name); XML `android:onClick` is not traced. Not yet measured on a large app, and network traffic has not been audited.
 
+### 4.4. Project config (`.agentic/project.json`)
+
+`install.sh --project` creates this file from [`templates/project.example.json`](./templates/project.example.json) when it is missing. Every key is optional; an empty value means "use the default".
+
+| Key | Used by | Example (multi-flavor app) |
+|---|---|---|
+| `app_pkg` | `suite-runner.py` (reset, preflight). `--app-pkg` and `ANDROID_APP_PKG` win over it. | `"com.acme.tracker"` |
+| `splash_activity` | `suite-runner.py` relaunch between flows | `".ui.SplashActivity"` |
+| `apk_glob` | `--install` picks the newest APK matching this, relative to the project root | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
+| `tasks.assemble` / `tasks.unit_test` / `tasks.lint` | The commands skills run in place of `./gradlew assembleDebug` / `testDebugUnitTest` / a linter | `"./gradlew :mobile:assembleDevDebug"` |
+| `secret_paths` | The guard, on top of its built-in list. `name/` = that folder anywhere in a path; anything else is a glob on the file name | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+
+- Without `apk_glob`, `--install` stops when debug APKs of more than one variant exist, since the newest one may point at production.
+- The guard asks before an agent edits this file. Shell edits are not detected.
+- Copied skills name their scripts by the installed path (`.claude/skills/...`). With `--symlink` the docs keep the repo path `skills/...`.
+
+### 4.5. Project context: instruction file & memory bank (`/context-init`)
+
+An agent starts every session with no memory of the project. `/context-init` writes that knowledge down once, and the always-on rule (§6) makes every later task read it.
+
+| File | Holds | Limit |
+|---|---|---|
+| `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` | What the app is, hard constraints (each with a *why*), repo layout, architecture, Definition of Done, gotchas | Keep short; loaded every session |
+| `memory-bank/projectbrief.md` | Scope, goals, source of truth | ≤3 KB |
+| `memory-bank/productContext.md` | Why the project exists, how it should work | ≤4 KB |
+| `memory-bank/systemPatterns.md` | Architecture, decisions, patterns | ≤8 KB |
+| `memory-bank/techContext.md` | Technologies, setup, constraints | ≤4 KB |
+| `memory-bank/activeContext.md` | Current focus, recent changes, open questions | ≤6 KB |
+| `memory-bank/progress.md` | What works, what is left, known issues | ≤6 KB |
+
+The six files stay under 30 KB together so they can be read in full. They hold the current state, not a changelog.
+
+Design choices (all of them keep the change inside the project):
+- **No global writes.** Nothing is added to `~/.claude.json`, `~/.claude/settings.json`, `~/.claude/CLAUDE.md` or a global gitignore. "Keep local" uses `.git/info/exclude` of this repository only.
+- **No MCP server, no `curl | sh`.** Code is read with Grep/Read; call-graph questions go through `cg.py` (§4.3).
+- **One source for commands.** The instruction file points at `tasks.*` in `.agentic/project.json` and does not repeat them.
+- **Mechanical check.** `python3 skills/context-init/scripts/context.py check` fails on a missing or over-budget file, on anything that looks like a credential (it prints the key name, never the value), on absolute home paths, on leftover template placeholders and on words passed with `--forbid`.
+- **Backups cannot be committed.** `context.py backup` moves old files into `<git-dir>/agentic-backup/<timestamp>/`.
+- **Limits.** The secret scan is a pattern heuristic, not a proof. Writing the files is done by the agent from the code it read, so review them once; the check cannot tell whether a statement is true.
+
 ---
 
-## 5. Detailed Command Reference (The 10 Core Skills)
+## 5. Detailed Command Reference (The 11 Core Skills)
 
-Below are the exact triggers, syntax, arguments, inputs, and outputs for all 10 skills:
+Below are the exact triggers, syntax, arguments, inputs, and outputs for all 11 skills:
 
 ### 5.1. `plan-feature` — Lean Requirements & User Stories
 - **When to Use:** When starting a new feature from a raw PRD, Figma link, Jira epic, or vague request.
@@ -388,7 +436,7 @@ Below are the exact triggers, syntax, arguments, inputs, and outputs for all 10 
   python3 skills/test-runner/scripts/suite-runner.py .maestro/ -m regression --headless
 
   # Decoupled Build & Install for Parallel Agents (Mutex Lock Device Isolation)
-  # Step 1: Compile APK (zero emulator contact)
+  # Step 1: Compile APK (zero emulator contact). Use `tasks.assemble` from .agentic/project.json when it is set.
   ./gradlew assembleDebug
 
   # Step 2: Auto-lease available emulator, install APK isolated via ANDROID_SERIAL, and run tests
@@ -440,6 +488,20 @@ Below are the exact triggers, syntax, arguments, inputs, and outputs for all 10 
 
 ---
 
+### 5.11. `context-init` — Instruction File & Memory Bank
+- **When to Use:** When onboarding a project to the toolkit, when the instruction file is missing or stale, or to refresh the memory bank.
+- **Trigger / Command:**
+  ```bash
+  /context-init            # first run: asks once, then writes both
+  /context-init update     # "update memory bank": review all six files against the code
+  python3 skills/context-init/scripts/context.py check [--forbid <word>]
+  python3 skills/context-init/scripts/context.py exclude     # keep the files local (.git/info/exclude)
+  ```
+- **Inputs:** The codebase, `.agentic/project.json`, and the user's answers on product goals and decisions in effect.
+- **Outputs:** `CLAUDE.md` (or `AGENTS.md` / `GEMINI.md`), `memory-bank/*.md` (six files), and a `PASS` / `FAIL` check report. No product code is changed.
+
+---
+
 ## 6. Parallel Agent Isolation: Running 2 Agents on 1 Mac with 2 Emulators
 
 When running 2 autonomous AI Agents concurrently on a single Mac (e.g. Agent A fixing bug `PAY-101` on `emulator-5554`, Agent B delivering feature `PROJ-202` on `emulator-5556`), standard tools fail in three fatal ways:
@@ -456,17 +518,18 @@ Generates an isolated workspace per ticket with zero LLM tokens:
 # or with a custom branch:
 ./scripts/init-worktree.sh PAY-101 -b feature/pay-checkout
 ```
-- **Automatic Setup:** Creates `.worktrees/<TICKET>` and appends `.worktrees/` to root `.gitignore`.
+- **Automatic Setup:** Creates `.worktrees/<TICKET>` and adds `.worktrees/` to `.git/info/exclude` when it is not ignored yet. No tracked file is changed.
+- **Tracked files stay as they are:** a file or folder that git already tracks (for example a committed `google-services.json`) is kept, not replaced by a link.
 - **Automatic Symlinks for Vital Android & Agent Files:**
   - `local.properties` (contains required Android SDK path `sdk.dir`).
   - `keystore.properties`, `secrets.properties` (signing configurations).
   - `google-services.json` (at root and across all submodules).
-  - `.agents/` and `.claude/` (replicates all 10 Skills, Rules, and Pre-tool Guard hooks into the worktree).
-- **RAM Protection:** Injects `org.gradle.workers.max=2` into `.worktrees/<TICKET>/gradle.properties` to ensure concurrent Gradle daemons remain lean without exhausting system memory.
+  - `.agents/` and `.claude/` (replicates all 11 Skills, Rules, and Pre-tool Guard hooks into the worktree), plus `.agentic/`, and a local-only (untracked) instruction file and `memory-bank/`.
+- **RAM Protection:** Injects `org.gradle.workers.max=2` into `.worktrees/<TICKET>/gradle.properties` to ensure concurrent Gradle daemons remain lean without exhausting system memory. When `gradle.properties` is tracked it is left unchanged; pass `--max-workers=2` to `./gradlew` instead.
 
 ### 🔒 2. Decoupled Build & Install via Mutex Device Lock (`suite-runner.py --install`)
 Eliminates untargeted installation commands:
-- **Build Phase (No device touch):** `./gradlew assembleDebug` (generates APK artifact only).
+- **Build Phase (No device touch):** `./gradlew assembleDebug`, or `tasks.assemble` from `.agentic/project.json` (generates APK artifact only). With several flavors, set `apk_glob` so `--install` picks the intended variant.
 - **Isolated Install Phase:** Execute `suite-runner.py` with `--install`:
   ```bash
   python3 skills/test-runner/scripts/suite-runner.py .maestro/PAY-101/ -m step --install
@@ -500,14 +563,18 @@ android-agentic-sdlc/
 ├── tests/
 │   ├── test_pre_tool_guard.py    # Unit tests for the guard hook and the settings merger (python3 -m unittest discover tests)
 │   ├── test_codegraph.py         # Unit tests for the CodeGraph wrapper and its guard rule
-│   └── test_commit_policy.py     # Unit tests for the no-commit / no-attribution policy
+│   ├── test_commit_policy.py     # Unit tests for the no-commit / no-attribution policy
+│   ├── test_project_config.py    # Unit tests for .agentic/project.json, installed paths and the worktree initializer
+│   └── test_context.py           # Unit tests for the context checker and the agent-config / global-change guards
 ├── hooks/
 │   ├── hooks.json                # PreToolUse hook config for Antigravity / Gemini CLI
 │   ├── claude-settings.snippet.json  # Same hook + deny-list in Claude Code settings.json schema
 │   └── scripts/
 │       └── pre-tool-guard.py     # <20ms mechanical guard (Domain purity, Maestro YAML, CLI & Multi-device safety)
+├── templates/
+│   └── project.example.json      # Starting point for .agentic/project.json
 ├── rules/
-│   └── code-hygiene.md           # Always-on rule: Lean SOLID + Why-only Docs + YAGNI Simplify
+│   └── code-hygiene.md           # Always-on rule: Think first + Lean SOLID + Why-only Docs + YAGNI + secrets, git ownership, project memory
 └── skills/
     ├── plan-feature/             # Lean 1-file PRD & requirement normalizer
     ├── plan-slicing/             # Vertical slice & technical contract planner
@@ -519,5 +586,7 @@ android-agentic-sdlc/
     ├── test-runner/              # High-volume device test runner & monitor
     ├── flow-bug/                 # End-to-end bug lifecycle orchestrator
     ├── flow-task/                # Standalone sprint task orchestrator (without CONTRACT.md)
-    └── ship-mr/                  # Diff auditor & Merge Request description author
+    ├── ship-mr/                  # Diff auditor & Merge Request description author
+    └── context-init/             # Instruction file & memory bank writer
+        └── scripts/context.py    # check / exclude / backup (project files only)
 ```

@@ -8,13 +8,14 @@ To maximize pragmatism and eliminate tool-call overhead, this repository separat
 
 - **1 Always-On Core Rule (`rules/code-hygiene.md`)**: Enforces Lean SOLID design (pre-code), Intent-Only documentation (during-code), and YAGNI simplification (post-code) on every line of code without requiring manual invocation.
 - **1 Zero-Token PreToolUse Hook (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Executes in <20ms before file writes or shell commands to mechanically block `import android.*` in `/domain/`, invalid Maestro YAML flows (`point:` taps or missing assertions), and raw `maestro test` token-bleed commands.
-- **10 Specialized Agent Skills (`skills/`)** organized by SDLC phase:
+- **11 Specialized Agent Skills (`skills/`)** organized by SDLC phase:
   - **`plan-*`**: Requirements normalization & architectural slicing (`plan-feature`, `plan-slicing`).
   - **`code-*`**: Pure domain logic extraction (`code-domain`).
   - **`guard-*`**: Blast radius containment & safety allowlists (`guard-blast`).
   - **`test-*`**: Defect investigation, test authoring, & device execution (`test-hunter`, `test-author`, `test-runner`).
   - **`flow-*`**: Closed-loop multi-skill orchestration (`flow-bug`).
   - **`ship-*`**: Diff auditing & production delivery (`ship-mr`).
+  - **`context-*`**: Project instruction file & size-budgeted memory bank (`context-init`).
 
 ---
 

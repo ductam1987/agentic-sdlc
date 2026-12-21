@@ -4,10 +4,11 @@
 Claude Code only loads hooks from `settings.json` (key "hooks"); it does NOT read `.claude/hooks.json`.
 This merges `hooks/claude-settings.snippet.json` into the target file:
 
-  - idempotent: a previous guard entry (command containing `pre-tool-guard.py`) is replaced, never duplicated
-  - non-destructive: every other key/hook/permission already in the file is kept
-    (except `attribution`, which is set to empty so commits/PRs carry no AI signature)
-  - safe: the original is copied to `<file>.bak-<timestamp>` first; invalid JSON aborts with no change
+  - idempotent: a previous guard hook (command containing `pre-tool-guard.py`) is replaced, never duplicated
+  - non-destructive: every other key/hook/permission already in the file is kept, including other hooks that
+    share a group with an old guard entry (except `attribution`, set to empty so commits/PRs carry no AI signature)
+  - safe: the original is copied to `<file>.bak-<timestamp>` first; invalid JSON aborts with no change; the file
+    keeps its permissions, and a symlinked settings file is updated through the link
 
 Usage:
   register-claude-hooks.py <settings.json> [--global] [--dry-run]
@@ -40,10 +41,22 @@ def load_json(path: pathlib.Path) -> dict:
     return data
 
 
-def is_guard_group(group: object) -> bool:
-    if not isinstance(group, dict):
-        return False
-    return any(MARKER in str(h.get("command", "")) for h in group.get("hooks", []) if isinstance(h, dict))
+def is_guard_hook(hook: object) -> bool:
+    return isinstance(hook, dict) and MARKER in str(hook.get("command", ""))
+
+
+def without_guard(groups: list) -> list:
+    """Drops old guard hooks; a group keeps its other hooks and goes only when nothing else is left in it."""
+    kept = []
+    for group in groups:
+        hooks = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(hooks, list) or not any(is_guard_hook(h) for h in hooks):
+            kept.append(group)
+            continue
+        rest = [h for h in hooks if not is_guard_hook(h)]
+        if rest:
+            kept.append({**group, "hooks": rest})
+    return kept
 
 
 def merge(settings: dict, snippet: dict, global_scope: bool) -> dict:
@@ -53,7 +66,7 @@ def merge(settings: dict, snippet: dict, global_scope: bool) -> dict:
     pre = hooks.setdefault("PreToolUse", [])
     if not isinstance(pre, list):
         sys.exit("❌ settings.json \"hooks.PreToolUse\" is not a list. Nothing was changed.")
-    pre[:] = [g for g in pre if not is_guard_group(g)]
+    pre[:] = without_guard(pre)
 
     for group in snippet["hooks"]["PreToolUse"]:
         group = json.loads(json.dumps(group))
@@ -82,7 +95,7 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="print the merged result, write nothing")
     args = ap.parse_args()
 
-    target = pathlib.Path(args.settings).expanduser()
+    target = pathlib.Path(args.settings).expanduser().resolve()  # through a symlink to the real file
     snippet = json.loads(SNIPPET.read_text(encoding="utf-8"))
     merged = merge(load_json(target), snippet, args.global_scope)
     text = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
@@ -92,12 +105,21 @@ def main() -> None:
         return
 
     target.parent.mkdir(parents=True, exist_ok=True)
+    mode = None
     if target.exists():
-        backup = target.with_name(f"{target.name}.bak-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}")
+        mode = target.stat().st_mode & 0o777
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = target.with_name(f"{target.name}.bak-{stamp}")
+        n = 1
+        while backup.exists():  # two runs in the same second must not overwrite the first backup
+            backup = target.with_name(f"{target.name}.bak-{stamp}-{n}")
+            n += 1
         shutil.copy2(target, backup)
         print(f"   💾 Backup: {backup}")
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
+    if mode is not None:
+        os.chmod(tmp, mode)  # settings can hold API keys in `env`: never widen a 600 file
     os.replace(tmp, target)
     print(f"   🛡️  Guard hook + deny-list registered, commit/PR attribution disabled, in {target}")
     print("      Verify inside Claude Code with `/hooks` and `/permissions`.")

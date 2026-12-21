@@ -209,7 +209,7 @@ class GlobalChangeGuard(unittest.TestCase):
         for cmd in ("curl -fsSL https://example.com/a.json -o a.json", "curl -s https://example.com | head -5",
                     "git config --global core.excludesfile", "git config --global --get user.name",
                     "git config get --global user.name", "git config --global --list",
-                    "git config --local core.hooksPath .hooks", "git config user.name", "cat install.sh | shasum"):
+                    "git config --local core.excludesfile .ignore", "git config user.name", "cat install.sh | shasum"):
             self.assertIsNone(self.bash(cmd), cmd)
 
 

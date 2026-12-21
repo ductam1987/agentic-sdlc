@@ -10,13 +10,13 @@ Enforces hard rules before a tool executes:
    destructive/outward commands (`git push`, `git reset --hard`, `git clean -f`, `adb uninstall`).
 4. [multi-device-guard] Blocks un-isolated `./gradlew ... install...` when 2+ emulators/devices are active
    without ANDROID_SERIAL.
-7. [codegraph-guard] Denies the raw `codegraph` CLI; agents go through `skills/guard-blast/scripts/cg.py`.
-6. [git-ownership-guard] Only the human creates commits: denies `git commit` and other commit-creating
-   commands, asks before `git rebase` / `git pull`.
 5. [secrets-guard] Blocks reading/editing signing & credential files (keystore/secrets/google-services/.env/...)
    and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds more.
+6. [git-ownership-guard] Only the human creates commits: denies `git commit` and other commit-creating
+   commands, asks before `git rebase` / `git pull`.
+7. [codegraph-guard] Denies the raw `codegraph` CLI; agents go through `skills/guard-blast/scripts/cg.py`.
 8. [agent-config-guard] Asks before the agent edits what controls it: settings, hooks, MCP lists, installed rules
-   and skill scripts, `.agentic/project.json`.
+   and skill scripts, git hooks (and `core.hooksPath`); [project-config-guard] the same for `.agentic/project.json`.
 9. [global-change-guard] Asks before `curl ... | sh` and before `git config --global|--system` writes.
 
 Output protocol (auto-detected from the payload):
@@ -36,18 +36,17 @@ Pair it with `permissions.deny` rules.
 
 from __future__ import annotations
 
-import datetime as dt
 import fnmatch
 import functools
-import glob
 import json
 import os
 import pathlib
 import re
 import shlex
-import shutil
-import subprocess
 import sys
+
+# subprocess, shutil, glob and datetime are imported where they are used: the hook runs before every tool call,
+# and most calls never need them.
 
 # --- Regex patterns aligned with skills/test-author/scripts/validate-flow.py ---
 ANDROID_IMPORT_RE = re.compile(r"^\s*import\s+android(x)?\.", re.MULTILINE)
@@ -56,8 +55,8 @@ COORD_TAP_RE = re.compile(r"point:\s*[\"']?\s*\d+\s*,\s*\d+", re.IGNORECASE)
 ASSERTION_RE = re.compile(r"^\s*-\s*(assertVisible|assertTrue|assertNotVisible):", re.MULTILINE)
 
 # `maestro` as a command word (also path-qualified, inside `bash -c "..."`, `sh -c '...'`, after `--device X`),
-# followed by `test`. `.maestro/` directories and `maestro-foo` binaries do not match.
-RAW_MAESTRO_TEST_RE = re.compile(r"(?:^|[^\w.-])maestro(?![\w-])[^;&|\n]*?\btest\b")
+# followed by `test`. `.maestro/` and `maestro/` directories and `maestro-foo` binaries do not match.
+RAW_MAESTRO_TEST_RE = re.compile(r"(?:^|[^\w.-])maestro(?![\w/-])[^;&|\n]*?\btest\b")
 HEADLESS_RUNNER_RE = re.compile(r"suite-runner\.py\b.*(?:\s|^)(--headless|--no-terminal)\b")
 DRY_RUN_RE = re.compile(r"(?:\s|^)--dry-run\b")
 USER_HEADLESS_INTENT_RE = re.compile(r"(--headless|--no-terminal|\bheadless\b|\bno[- ]terminal\b)", re.IGNORECASE)
@@ -67,6 +66,7 @@ DESTRUCTIVE_CMD_RE = re.compile(
 )
 GRADLE_INSTALL_RE = re.compile(r"(?:^|[;&|\s])(?:\./)?gradlew\b.*?\binstall[A-Za-z0-9_:]*", re.IGNORECASE)
 ANDROID_SERIAL_IN_CMD_RE = re.compile(r"\bANDROID_SERIAL=\S+")
+ADB_UNINSTALL_RE = re.compile(r"\badb\s+(?:-s\s+\S+\s+)?uninstall\b")
 
 # --- Git ownership guard -------------------------------------------------------------------------------
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
@@ -81,7 +81,7 @@ CODEGRAPH_SPEC_RE = re.compile(r"^(@colbymchenry/)?codegraph(@[\w.^~-]+)?$")
 COMMIT_CREATING = {
     "commit": set(),
     "commit-tree": set(),
-    "am": {"--abort", "--quit"},
+    "am": {"--abort", "--quit", "--show-current-patch"},
     "merge": {"--no-commit", "--squash", "--ff-only", "--abort", "--quit"},
     "cherry-pick": {"--no-commit", "-n", "--abort", "--quit"},
     "revert": {"--no-commit", "-n", "--abort", "--quit"},
@@ -127,6 +127,11 @@ AGENT_CONFIG_RE = re.compile(
     r"(?:^|/)(?:\.claude|\.agents|\.gemini(?:/config)?|\.cursor|\.codex)/"
     r"(?:settings(?:\.local)?\.json|hooks\.json|mcp\.json|config\.toml|hooks/.+|rules/.+|skills/[^/]+/scripts/.+)$"
     r"|(?:^|/)(?:\.claude\.json|\.mcp\.json)$"
+    r"|(?:^|/)\.git/hooks/[^/]+$"
+)
+# A shell command that removes, replaces or disables a git hook (the pre-commit check from `install.sh --git-hook`).
+GIT_HOOK_TAMPER_RE = re.compile(
+    r"(?:\b(?:rm|mv|cp|ln|chmod|tee|truncate|unlink|install)\b|\bsed\s+-i|>)[^;&|\n]*\.git/hooks\b"
 )
 PIPE_TO_SHELL_RE = re.compile(r"\b(?:curl|wget)\b[^;&\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b")
 GIT_CONFIG_READ_WORDS = {"get", "list", "get-regexp", "get-all", "get-urlmatch"}
@@ -183,8 +188,22 @@ def emit(decision: str, reason: str = "") -> None:
 
 
 @functools.lru_cache(maxsize=1)
+def project_root() -> pathlib.Path:
+    """CLAUDE_PROJECT_DIR / GEMINI_PROJECT_DIR when set, else the nearest folder up from here that holds
+    `.agentic/project.json`, stopping at the repository top (`.git`)."""
+    env = os.environ.get("CLAUDE_PROJECT_DIR") or os.environ.get("GEMINI_PROJECT_DIR")
+    if env:
+        return pathlib.Path(env)
+    here = pathlib.Path.cwd()
+    for folder in (here, *here.parents):
+        if (folder / PROJECT_CONFIG).is_file() or (folder / ".git").exists():
+            return folder
+    return here
+
+
+@functools.lru_cache(maxsize=1)
 def project_config() -> dict:
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    root = project_root()
     try:
         data = json.loads((pathlib.Path(root) / PROJECT_CONFIG).read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
@@ -243,6 +262,8 @@ def is_sensitive_path(path: str) -> bool:
         return False
     if base.endswith(ENV_TEMPLATE_SUFFIXES):
         return False
+    if base.endswith(".pub"):  # id_rsa.pub: a public key, not a copy of the private one
+        return matches_project_secret(norm, base)
     if base in SENSITIVE_NAMES or base.endswith(SENSITIVE_SUFFIXES) or ENV_FILE_RE.match(base):
         return True
     # Copies kept next to the original: `local.properties.txt`, `google-services.json.bak`.
@@ -333,7 +354,7 @@ def check_git_ownership(cmd: str) -> None:
             reply("deny", deny_reason.format("commit"))
         return
     for sub, rest in calls:
-        if sub in COMMIT_CREATING and not COMMIT_CREATING[sub].intersection(rest):
+        if sub in COMMIT_CREATING and not COMMIT_CREATING[sub].intersection(a.split("=", 1)[0] for a in rest):
             reply("deny", deny_reason.format(sub))
     for sub, rest in calls:
         if sub == "rebase" or (sub == "pull" and "--ff-only" not in rest):
@@ -341,6 +362,41 @@ def check_git_ownership(cmd: str) -> None:
                 "force_ask",
                 f"[git-ownership-guard] `git {sub}` can create or rewrite commits. Requires explicit user confirmation.",
             )
+
+
+def destructive_command(cmd: str) -> str:
+    """The destructive or outward command in `cmd` (`git push`, `git reset --hard`, `git clean -f`, `adb uninstall`)."""
+    try:
+        calls = list(git_calls(cmd))
+    except ValueError:
+        match = DESTRUCTIVE_CMD_RE.search(cmd)
+        return match.group(1) if match else ""
+    for sub, rest in calls:
+        if sub == "push":
+            return "git push --force" if {"-f", "--force", "--force-with-lease"} & set(rest) else "git push"
+        if sub == "reset" and "--hard" in rest:
+            return "git reset --hard"
+        if sub == "clean" and any(a == "--force" or (re.match(r"^-[a-z]*f", a) is not None) for a in rest):
+            return "git clean -f"
+    match = ADB_UNINSTALL_RE.search(cmd)
+    return match.group(0) if match else ""
+
+
+def changes_hooks_path(cmd: str) -> bool:
+    """`git config [--local|--global] core.hooksPath <dir>` (or --unset): it would switch the pre-commit check off."""
+    try:
+        calls = list(git_calls(cmd))
+    except ValueError:
+        return "hookspath" in cmd.lower()
+    for sub, rest in calls:
+        if sub != "config" or not any(a.lower() == "core.hookspath" for a in rest):
+            continue
+        words = [a for a in rest if not a.startswith("-")]
+        if words and words[0] in GIT_CONFIG_READ_WORDS:
+            continue
+        if len(words) >= 2 or GIT_CONFIG_WRITE_FLAGS & set(rest):
+            return True
+    return False
 
 
 def writes_global_git_config(cmd: str) -> bool:
@@ -367,14 +423,19 @@ def collect_new_text(args: dict) -> str:
         args.get("new_string"),
     ]
     # MultiEdit carries its payload in `edits[].new_string`
-    for edit in args.get("edits") or []:
+    edits = args.get("edits")
+    for edit in edits if isinstance(edits, list) else []:
         if isinstance(edit, dict):
             parts.append(edit.get("new_string"))
     return "\n".join(p for p in parts if isinstance(p, str))
 
 
 def tool_path(args: dict) -> str:
-    return args.get("Path") or args.get("TargetFile") or args.get("AbsolutePath") or args.get("file_path") or args.get("path") or ""
+    for key in ("Path", "TargetFile", "AbsolutePath", "file_path", "path"):
+        value = args.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
 
 
 def check_file_access(tool_name: str, args: dict) -> None:
@@ -431,6 +492,8 @@ def check_file_access(tool_name: str, args: dict) -> None:
         if norm_path.endswith((".yaml", ".yml")):
             filename = pathlib.PurePosixPath(norm_path).name
             is_helper = filename.startswith("_")
+            if pathlib.PurePosixPath(norm_path).parent.name == ".maestro" and filename in ("config.yaml", "config.yml"):
+                reply("allow")  # Maestro's own workspace config, not a flow
 
             # 2a. Enforce naming convention on creation/edit
             if not MAESTRO_FILE_RE.match(filename):
@@ -464,6 +527,9 @@ def check_file_access(tool_name: str, args: dict) -> None:
 
 def _detect_transcript_path(hook_data: dict) -> tuple[str | None, str]:
     """Locates the active session transcript for Claude Code or Antigravity."""
+    import datetime as dt
+    import glob
+
     t_path = hook_data.get("transcript_path") or os.environ.get("CLAUDE_TRANSCRIPT_PATH")
     if t_path and os.path.isfile(t_path):
         return t_path, "claude"
@@ -557,6 +623,9 @@ def _user_requested_headless(hook_data: dict) -> bool | None:
 
 def _count_active_devices() -> int:
     """Returns number of online Android devices/emulators via adb devices. Fast (<15ms)."""
+    import shutil
+    import subprocess
+
     adb_bin = shutil.which("adb")
     if not adb_bin:
         sdk_root = (
@@ -583,7 +652,9 @@ def _count_active_devices() -> int:
 
 def check_run_command(args: dict, hook_data: dict) -> None:
     cmd = args.get("CommandLine") or args.get("command") or ""
-    if not cmd:
+    if isinstance(cmd, list):  # an argv list is still a command
+        cmd = " ".join(shlex.quote(str(part)) for part in cmd)
+    if not isinstance(cmd, str) or not cmd:
         reply("allow")
 
     # 6. Commits belong to the user (checked first: a deny must win over any later "ask")
@@ -624,12 +695,20 @@ def check_run_command(args: dict, hook_data: dict) -> None:
             )
 
     # 3c. Force user confirmation on destructive / outward git & adb commands
-    match = DESTRUCTIVE_CMD_RE.search(cmd)
-    if match:
+    destructive = destructive_command(cmd)
+    if destructive:
         reply(
             "force_ask",
-            f"[command-safety-guard] Destructive or outward command detected (`{match.group(1)}`). "
+            f"[command-safety-guard] Destructive or outward command detected (`{destructive}`). "
             "Requires explicit user confirmation before executing.",
+        )
+
+    # 8. The pre-commit check is part of the guard: removing it or redirecting core.hooksPath needs a human yes
+    if GIT_HOOK_TAMPER_RE.search(cmd) or changes_hooks_path(cmd):
+        reply(
+            "force_ask",
+            "[agent-config-guard] This changes or disables a git hook (the pre-commit check runs the guard's file "
+            "rules). Confirm only if you asked for this change.",
         )
 
     # 9. Changes that reach beyond this project
@@ -675,31 +754,68 @@ def check_run_command(args: dict, hook_data: dict) -> None:
     reply("allow")
 
 
-def git_out(*args: str) -> subprocess.CompletedProcess:
+def git_out(*args: str):
+    import subprocess
+
     return subprocess.run(["git", *args], capture_output=True)
 
 
-def staged_files() -> list[tuple[str, str]] | None:
-    """(path, staged text) for every added, copied, modified or renamed file; None outside a git work tree."""
+def git_top() -> pathlib.Path | None:
     top = git_out("rev-parse", "--show-toplevel")
-    if top.returncode != 0:
+    return pathlib.Path(top.stdout.decode().strip()) if top.returncode == 0 else None
+
+
+def content_matters(path: str) -> bool:
+    """Whether any file rule reads this file's text; the rest are judged by their path alone."""
+    wrapped = "/" + path.replace("\\", "/")
+    if "/.maestro/" in wrapped and wrapped.endswith((".yaml", ".yml")):
+        return True
+    if wrapped.endswith(".kt") and "/domain/" in wrapped:
+        return True
+    rules = project_config().get("domain_rules")
+    return isinstance(rules, list) and any(
+        isinstance(r, dict) and isinstance(r.get("path"), str) and r["path"].strip("/")
+        and "/" + r["path"].strip("/") + "/" in wrapped
+        for r in rules
+    )
+
+
+def staged_files() -> list[tuple[str, str]] | None:
+    """(path, staged text) for every added, copied, modified, renamed or type-changed file; None outside git."""
+    top = git_top()
+    if top is None:
         return None
-    os.chdir(top.stdout.decode().strip())  # index paths and .agentic/project.json are relative to the top
-    names = git_out("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").stdout.decode("utf-8", "replace")
+    os.chdir(top)  # index paths and .agentic/project.json are relative to the top
+    names = git_out("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRT").stdout.decode("utf-8", "replace")
     files = []
     for name in filter(None, names.split("\0")):
+        if not content_matters(name):
+            files.append((name, ""))
+            continue
         blob = git_out("show", f":{name}")
         files.append((name, blob.stdout.decode("utf-8", "replace") if blob.returncode == 0 else ""))
     return files
 
 
 def disk_files(paths: list[str]) -> list[tuple[str, str]]:
+    """Named files, reported relative to the repository top when they are inside it (so config and rules apply)."""
+    absolute = [pathlib.Path(name).resolve() for name in paths]
+    top = git_top()
+    if top is not None:
+        top = top.resolve()
+        os.chdir(top)
     files = []
-    for name in paths:
+    for name, path in zip(paths, absolute):
+        shown = name
+        if top is not None:
+            try:
+                shown = path.relative_to(top).as_posix()
+            except ValueError:
+                pass
         try:
-            files.append((name, pathlib.Path(name).read_text(encoding="utf-8", errors="replace")))
+            files.append((shown, path.read_text(encoding="utf-8", errors="replace")))
         except OSError as exc:
-            files.append((name, f"\0unreadable: {exc.strerror}"))
+            files.append((shown, f"\0unreadable: {exc.strerror}"))
     return files
 
 
@@ -754,11 +870,13 @@ def hook() -> None:
         sys.exit(0)
 
     # Support both Antigravity/Gemini (`toolCall`) and Claude Code (`tool_name` / `tool_input`) payloads
-    tool_call = data.get("toolCall") or {}
+    tool_call = data.get("toolCall")
     OUTPUT_STYLE = "legacy" if tool_call else ("claude" if "tool_name" in data else "legacy")
+    if not isinstance(tool_call, dict):
+        tool_call = {}
     tool_name = tool_call.get("name") or data.get("tool_name") or ""
     args = tool_call.get("args") or data.get("tool_input") or {}
-    if not isinstance(args, dict):
+    if not isinstance(tool_name, str) or not isinstance(args, dict):
         reply("allow")
 
     if tool_name in WRITE_TOOLS or tool_name in READ_TOOLS:

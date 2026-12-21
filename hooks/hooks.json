@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c 'import os,runpy; p=next((x for x in [\".agents/hooks/scripts/pre-tool-guard.py\",os.path.expanduser(\"~/.gemini/config/hooks/scripts/pre-tool-guard.py\")] if os.path.exists(x)), None); p and runpy.run_path(p, run_name=\"__main__\")'",
+            "command": "python3 -I -c 'import os,pathlib,runpy,sys; h=pathlib.Path.cwd(); p=next((x for x in [*(d/\".agents/hooks/scripts/pre-tool-guard.py\" for d in (h,*h.parents)), pathlib.Path(os.path.expanduser(\"~/.gemini/config/hooks/scripts/pre-tool-guard.py\"))] if x.is_file()), None); runpy.run_path(str(p), run_name=\"__main__\") if p else sys.stderr.write(\"pre-tool-guard.py not found: guard NOT active\\n\")'",
             "timeout": 5
           }
         ]

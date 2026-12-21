@@ -17,8 +17,8 @@ Never use cryptic single-letter abbreviations like `s3`, `f3`, `s2s4`, `f5`. Fol
     │   └── design/
     │       └── <screen-state>.tsv
     ├── regression/                     # Regression suite for epic
-    │   ├── r-01-<scenario-slug>.yaml
-    │   └── r-02-<scenario-slug>.yaml
+    │   ├── ac-01-<scenario-slug>.yaml
+    │   └── ac-02-<scenario-slug>.yaml
     └── e2e-runs/                       # Test logs & checkpoint.json
         └── issues/                     # Auto-generated defect reports
 ```
@@ -27,14 +27,15 @@ Never use cryptic single-letter abbreviations like `s3`, `f3`, `s2s4`, `f5`. Fol
 - ❌ **Forbidden (Cryptic):** `s3`, `f3`, `s2s4`, `s8`, `f5`
 - ✅ **Standard (Semantic):**
   - `<index>-<feature-domain>`: `01-auth-login`, `02-cart-items`, `03-checkout-payment`, `04-order-history`
-  - Or explicit prefixes: `slice-03-checkout-payment`, `fix-01-auth-prompt`
+  - Plus `regression/` for the epic's regression suite. `validate-flow.py` warns on any other folder name.
 
 ### File Naming Rules:
-- Format: `<type>-<index>-<verbatim-intent-slug>.yaml`
+- Format: `ac-<NN>-<verbatim-intent-slug>.yaml`, regression flows included. The guard and `validate-flow.py`
+  refuse any other name (`r-05-....yaml`, `test.yaml`).
 - Examples:
   - `ac-01-submit-disabled-when-empty.yaml`
   - `ac-02-coupon-code-validation.yaml`
-  - `r-05-removing-last-item-disables-checkout.yaml`
+  - `regression/ac-05-removing-last-item-disables-checkout.yaml`
 - Internal helper flows must start with an underscore `_` (e.g. `_seed_order.yaml`) so they are not executed as standalone tests.
 
 `<RUN>` = `<TICKET>` when there is a ticket, else `yyMMdd-<kebab-slug>` (SKILL.md, "Run folder").
@@ -59,8 +60,8 @@ name: "AC-n <the line as a sentence>"
 ```
 
 Rules:
-- **Select by id.** XML views: the bare `android:id` name. Compose: the test tag, verbatim — see
-  `.claude/references/compose-test-tags.md`. On a Compose row the id sits on the tappable node and
+- **Select by id.** XML views: the bare `android:id` name. Compose: the test tag, verbatim, as the code sets it
+  (`Modifier.testTag(...)`; check the project's memory bank for a tag list). On a Compose row the id sits on the tappable node and
   the label on its child: tap by id, assert the label by text.
 - **Every flow cites `PRD §n`** in its header. When the PRD moves, grep `.maestro/` for that `§`.
 - **Assert what the line claims, nothing else.** Extra assertions are extra failures to triage.

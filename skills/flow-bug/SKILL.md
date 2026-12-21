@@ -1,7 +1,7 @@
 ---
 name: flow-bug
 description: One-command bug workflow for a single Jira bug — Understand → Fix → Prove → Report (→ Feedback), with the user speaking only at 3 gates. Never commits; the user does. Checks fire on the shape of the fix, and every run ends with a retro that feeds gotcha candidates back into the skills. Chains existing skills (test-hunter, guard-blast, test-author, test-runner, ship-mr) under the always-on code-hygiene rule and loops review → fix → device check on its own. Resumable from plans/<TICKET>/flow-bug.md.
-when_to_use: Invoke explicitly with /flow-bug <TICKET> (or "/flow-bug resume <TICKET>"). Personal skill, not the team's /bug-fixing. Do NOT auto-trigger.
+when_to_use: Invoke explicitly with /flow-bug <TICKET> (or "/flow-bug resume <TICKET>"). Do NOT auto-trigger.
 disable-model-invocation: true
 ---
 

@@ -10,13 +10,13 @@ As AI coding assistants have evolved from simple code completion to autonomous m
 To maximize pragmatism and eliminate tool-call overhead, this repository separates **Always-On Coding Guardrails (Rules)**, **Zero-Token Mechanical Checks (Hooks)**, and **Task-Specific Workflows (Skills)**:
 
 - **1 Always-On Core Rule (`rules/code-hygiene.md`)**: Enforces Lean SOLID design (pre-code), Intent-Only documentation (during-code), and YAGNI simplification (post-code) on every line of code without requiring manual invocation.
-- **1 Zero-Token PreToolUse Hook (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Executes in <20ms before file writes or shell commands to mechanically block `import android.*` in `/domain/`, invalid Maestro YAML flows (`point:` taps or missing assertions), and raw `maestro test` token-bleed commands.
+- **1 Zero-Token PreToolUse Hook (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Runs in under 0.1 s before file writes or shell commands to mechanically block `import android.*` in `/domain/`, invalid Maestro YAML flows (`point:` taps or missing assertions), and raw `maestro test` token-bleed commands.
 - **11 Specialized Agent Skills (`skills/`)** organized by SDLC phase:
   - **`plan-*`**: Requirements normalization & architectural slicing (`plan-feature`, `plan-slicing`).
   - **`code-*`**: Pure domain logic extraction (`code-domain`).
   - **`guard-*`**: Blast radius containment & safety allowlists (`guard-blast`).
   - **`test-*`**: Defect investigation, test authoring, & device execution (`test-hunter`, `test-author`, `test-runner`).
-  - **`flow-*`**: Closed-loop multi-skill orchestration (`flow-bug`).
+  - **`flow-*`**: Closed-loop multi-skill orchestration (`flow-bug`, `flow-task`).
   - **`ship-*`**: Diff auditing & production delivery (`ship-mr`).
   - **`context-*`**: Project instruction file & size-budgeted memory bank (`context-init`).
 
@@ -27,7 +27,7 @@ To maximize pragmatism and eliminate tool-call overhead, this repository separat
 ### `rules/code-hygiene.md` — Lean SOLID · Why-Only Docs · YAGNI Simplify
 - **Real-World Pain Point:** Earlier iterations split code quality into three separate skills (`code-solid`, `code-doc`, `code-simplify`). In daily practice, developers rarely invoked three separate slash commands just to write clean code, and orchestrators wasted multiple `read_file` tool calls loading thin checklists.
 - **Why It Evolved into a Single Rule:** Code quality is an **invariant**, not an optional workflow step. Every line of code written by the agent must adhere to Lean SOLID, high-signal comments, and YAGNI de-bloating by default.
-- **Concrete Solution & Value:** Consolidates all three phases into a single 45-line Always-On Rule:
+- **Concrete Solution & Value:** Consolidates all three phases into a single Always-On Rule (`rules/code-hygiene.md`):
   1. **Pre-Code (Lean SOLID):** Challenges unnecessary abstractions (*"Does this interface actually have 2+ implementations?"*).
   2. **During-Code (Why-Only Docs):** Bans syntax-transliteration comments; requires every causal claim in comments to be verified against actual code lines.
   3. **Post-Code (YAGNI Simplify):** Flattens deep nesting with guard clauses, strips debug logs (`Log.d`), and forbids widening visibility to `public` solely for tests.

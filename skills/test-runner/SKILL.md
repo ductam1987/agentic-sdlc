@@ -75,7 +75,7 @@ python3 skills/test-runner/scripts/suite-runner.py <target> [options]
 | `repro bug PROJ-123` or `verify repro` | `python3 skills/test-runner/scripts/suite-runner.py plans/<TICKET>/flow-bug.md -m repro` |
 | `verify @plans/.../PLAN.md` or `regression-plan.md` | `python3 skills/test-runner/scripts/suite-runner.py plans/<EPIC>/PLAN.md -m regression` |
 | `verify @plans/... about <topic>` | `python3 skills/test-runner/scripts/suite-runner.py plans/<EPIC>/PLAN.md -m regression --filter "<topic>"` |
-| `verify r-1.yaml` (or any single flow) | `python3 skills/test-runner/scripts/suite-runner.py .maestro/<EPIC>/regression/r-1.yaml` |
+| `verify ac-01-<slug>.yaml` (or any single flow) | `python3 skills/test-runner/scripts/suite-runner.py .maestro/<EPIC>/regression/ac-01-<slug>.yaml` |
 | `test PROJ-123` or `verify step-03` | `python3 skills/test-runner/scripts/suite-runner.py .maestro/<EPIC>/<step_folder>/ -m step` |
 | `run smoke tests` | `python3 skills/test-runner/scripts/suite-runner.py .maestro/<EPIC>/ -m smoke` |
 
@@ -276,7 +276,7 @@ Rendered markdown (never in a code block):
 - **`killApp` doesn't kill a foreground app**: for a cold start or process death run `adb shell am force-stop <pkg>` before the flow and confirm a new pid (`Start proc` in logcat).
 - **Developer options need the Settings UI**: `settings put global always_finish_activities 1` is stored but not applied by the running system; toggle "Don't keep activities" in Developer options (Maestro on `com.android.settings`, `scrollUntilVisible ".*keep activities.*"`) and confirm `onActivityDestroyed` on Home in logcat.
 - **Two devices connected**: pass `--device` to `suite-runner.py`, `device_id` to Maestro and `ANDROID_SERIAL` to Gradle, or steps can land on different devices.
-- **Installed app newer than the branch**: `installDevDebug` fails with `INSTALL_FAILED_VERSION_DOWNGRADE` and `adb install` of the APK path is hook-blocked; add `--init-script` with a scratchpad script setting `android.installation.installOptions = ['-d','-r']` on the app project (keeps sign-in, no repo edit). A branch and its base can share a version code, so record the git SHA and install time.
+- **Installed app newer than the branch**: `installDevDebug` fails with `INSTALL_FAILED_VERSION_DOWNGRADE` and a plain `adb install` of the APK fails the same way; add `--init-script` with a scratchpad script setting `android.installation.installOptions = ['-d','-r']` on the app project (keeps sign-in, no repo edit). A branch and its base can share a version code, so record the git SHA and install time.
 - **Emulator network drops**: a launch showing "No internet connection" is the emulator, not the app; check `adb shell ping` before a run and recover with `svc wifi disable && svc wifi enable`.
 - **`--open-terminal` returns at once**: the run continues in the Terminal window; wait on its progress log (`e2e-runs/<YYMMDD-HHMM>-progress.log`) for the `🏁 COMPLETED` line, which the runner writes after the summary and token report.
 - **Labels don't reach the MCP result**: make a precondition and the check fail with different messages (text selector vs id) so a failure can be attributed.

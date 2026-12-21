@@ -34,7 +34,7 @@ Pour maximiser le pragmatisme et éliminer le surcoût des appels d'outils, ce d
 
 ---
 
-## 3. Études de cas approfondies : les 10 skills principales
+## 3. Études de cas approfondies : les skills principales
 
 ### 3.1. `plan-feature` — Maîtriser les spécifications ambiguës
 - **Problème rencontré sur le terrain :** les exigences produit arrivent éparpillées entre tickets Jira, fichiers de design Figma et discussions Slack. Lorsqu'on demande à un agent IA d'« implémenter cette fonctionnalité », il commence souvent à coder immédiatement sur des hypothèses non vérifiées, ou génère 4–5 documents de planification fragmentés qui imposent une fatigue cognitive à l'équipe.

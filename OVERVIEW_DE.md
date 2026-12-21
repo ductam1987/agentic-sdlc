@@ -34,7 +34,7 @@ Um maximale Pragmatik zu erreichen und den Overhead von Tool-Calls zu vermeiden,
 
 ---
 
-## 3. Ausführliche Fallstudien: Die 10 Kern-Skills
+## 3. Ausführliche Fallstudien: Die Kern-Skills
 
 ### 3.1. `plan-feature` — Mehrdeutige Spezifikationen bändigen
 - **Problem aus der Praxis:** Produktanforderungen kommen verstreut über Jira-Tickets, Figma-Designdateien und Slack-Diskussionen an. Wird ein KI-Agent gebeten, „dieses Feature zu implementieren“, beginnt er oft sofort auf Basis ungeprüfter Annahmen mit dem Coden oder erzeugt 4–5 zersplitterte Planungsdokumente, die das Team kognitiv ermüden.

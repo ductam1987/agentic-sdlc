@@ -34,7 +34,7 @@ Khi các trợ lý AI phát triển phần mềm tiến hóa từ việc gợi �
 
 ---
 
-## 3. Case Study Chi Tiết Từng Kỹ Năng (10 Core Skills)
+## 3. Case Study Chi Tiết Từng Kỹ Năng Cốt Lõi
 
 ### 3.1. `plan-feature` — Chuẩn Hóa Yêu Cầu và Xóa Bỏ Sự Mơ Hồ
 - **Nỗi đau thực tế:** Yêu cầu tính năng thường nằm rải rác ở nhiều nguồn: mô tả Jira sơ sài, link Figma chưa chốt, và thảo luận rải rác trên Slack. Khi yêu cầu AI "hãy code tính năng này", nó thường bắt tay vào gõ code ngay dựa trên những giả định chưa được kiểm chứng, hoặc đẻ ra 4–5 file kế hoạch phân mảnh gây quá tải nhận thức.
@@ -90,6 +90,6 @@ Khi các trợ lý AI phát triển phần mềm tiến hóa từ việc gợi �
 
 ## 4. Bước Tiến Hóa Hợp Lực Giữa Rule & Skills
 
-Sức mạnh thực sự xuất hiện khi **1 Core Rule** và **10 Core Skills** vận hành cùng nhau:
+Sức mạnh thực sự xuất hiện khi **1 Core Rule** và **11 Core Skills** vận hành cùng nhau:
 - `rules/code-hygiene.md` đóng vai trò "ý thức kỷ luật tự động" giữ cho mọi dòng code sinh ra luôn tinh gọn, đúng chuẩn SOLID thực chiến và không có comment rác.
 - Khi nghiệp vụ đã được `code-domain` cô lập thành UseCase sạch, `guard-blast` tính toán chính xác phạm vi ảnh hưởng, `plan-slicing` định hình hợp đồng mock chuẩn xác, và bộ đôi `test-author` + `test-runner` chứng minh chất lượng trên thiết bị thật mà không lãng phí token.

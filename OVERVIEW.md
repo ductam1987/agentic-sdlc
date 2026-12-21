@@ -34,7 +34,7 @@ To maximize pragmatism and eliminate tool-call overhead, this repository separat
 
 ---
 
-## 3. In-Depth Case Studies: The 10 Core Skills
+## 3. In-Depth Case Studies: The Core Skills
 
 ### 3.1. `plan-feature` — Taming Ambiguous Specifications
 - **Real-World Pain Point:** Product requirements arrive scattered across Jira tickets, Figma design files, and Slack discussions. When an AI agent is asked to "implement this feature," it often begins coding immediately on untested assumptions or generates 4–5 fragmented planning documents that create cognitive fatigue for the team.

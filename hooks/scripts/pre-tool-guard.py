@@ -25,6 +25,10 @@ Output protocol (auto-detected from the payload):
     because "allow" would skip the user's normal permission prompt.
   - Antigravity / Gemini CLI (`toolCall`): legacy `{"decision": "allow|deny|force_ask"}`.
 
+Without an agent: `pre-tool-guard.py --check [FILE ...]` applies the file rules (secrets, domain imports, Maestro
+flows) to the staged files, or to the named files, prints one line per problem and exits 1 if there is any. The git
+pre-commit hook from `install.sh --git-hook` runs it. Questions the guard asks an agent (agent settings) are skipped.
+
 Limits (regex guard, not a sandbox): obfuscated shell (`eval`, base64, variable indirection) and indirect reads
 (`grep -r` over a directory containing secrets) are not detected, nor are git aliases or `$VAR commit`.
 Pair it with `permissions.deny` rules.
@@ -145,8 +149,21 @@ def skills_dir() -> str:
         return str(path)
 
 
+class Verdict(Exception):
+    """The first check that has an answer stops the rest; main() or --check turns it into output."""
+
+    def __init__(self, decision: str, reason: str = "") -> None:
+        super().__init__(reason)
+        self.decision, self.reason = decision, reason
+
+
 def reply(decision: str, reason: str = "") -> None:
-    """decision: allow | deny | force_ask. Always exits 0 (JSON protocol)."""
+    """decision: allow | deny | force_ask."""
+    raise Verdict(decision, reason)
+
+
+def emit(decision: str, reason: str = "") -> None:
+    """Hook output. Always exits 0 (JSON protocol)."""
     if OUTPUT_STYLE == "claude":
         if decision == "allow":
             sys.exit(0)  # silence = no objection; "allow" would auto-approve and skip the user's prompt
@@ -658,7 +675,74 @@ def check_run_command(args: dict, hook_data: dict) -> None:
     reply("allow")
 
 
+def git_out(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True)
+
+
+def staged_files() -> list[tuple[str, str]] | None:
+    """(path, staged text) for every added, copied, modified or renamed file; None outside a git work tree."""
+    top = git_out("rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        return None
+    os.chdir(top.stdout.decode().strip())  # index paths and .agentic/project.json are relative to the top
+    names = git_out("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").stdout.decode("utf-8", "replace")
+    files = []
+    for name in filter(None, names.split("\0")):
+        blob = git_out("show", f":{name}")
+        files.append((name, blob.stdout.decode("utf-8", "replace") if blob.returncode == 0 else ""))
+    return files
+
+
+def disk_files(paths: list[str]) -> list[tuple[str, str]]:
+    files = []
+    for name in paths:
+        try:
+            files.append((name, pathlib.Path(name).read_text(encoding="utf-8", errors="replace")))
+        except OSError as exc:
+            files.append((name, f"\0unreadable: {exc.strerror}"))
+    return files
+
+
+def file_problem(path: str, text: str) -> str:
+    """The reason a person should not commit this file as it is, or ''. Agent-only questions ("ask") are skipped."""
+    if text.startswith("\0unreadable: "):
+        return text[1:]
+    if is_sensitive_path(path):
+        return (f"[secrets-guard] '{path}' is a signing/credential file. Keep it out of git: add it to .gitignore "
+                "and run `git rm --cached` on it.")
+    try:
+        check_file_access("Write", {"file_path": path, "content": text})
+    except Verdict as verdict:
+        return verdict.reason if verdict.decision == "deny" else ""
+    return ""
+
+
+def check_files(paths: list[str]) -> int:
+    """`--check [FILE ...]`: the file rules without any agent. No files = the staged files (pre-commit hook)."""
+    files = disk_files(paths) if paths else staged_files()
+    if files is None:
+        print("pre-tool-guard --check: not inside a git work tree; name the files to check.", file=sys.stderr)
+        return 2
+    problems = [(path, reason) for path, text in files if (reason := file_problem(path, text))]
+    for path, reason in problems:
+        print(f"{path}: {reason}")
+    if problems:
+        where = "the given files" if paths else "the staged files"
+        print(f"pre-tool-guard: {len(problems)} problem(s) in {where}. Fix them; `git commit --no-verify` skips this once.")
+        return 1
+    return 0
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["--check"]:
+        sys.exit(check_files(sys.argv[2:]))
+    try:
+        hook()
+    except Verdict as verdict:
+        emit(verdict.decision, verdict.reason)
+
+
+def hook() -> None:
     global OUTPUT_STYLE
     try:
         data = json.load(sys.stdin)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — installer for agentic-sdlc (Antigravity, Gemini CLI, Claude Code, Cursor, Codex)
+# install.sh — installer for agentic-sdlc (Antigravity, Claude Code, Cursor, Codex)
 #
 # Usage:
 #   ./install.sh --project /path/to/repo [--stack android|backend|web] [--target <list>] [--symlink] [--register-hooks] [--git-hook] [--no-gitignore]
@@ -35,7 +35,7 @@ Usage:
 Options:
   --project <dir>     Install into a project (.agents/, .claude/, .cursor/, AGENTS.md, by target)
   --global            Install globally (~/.gemini/config/, ~/.claude/, ~/.cursor/, ~/.agents/ + ~/.codex/AGENTS.md)
-  --target <list>     Comma-separated: 'agy' (Antigravity & Gemini CLI), 'claude' (Claude Code), 'cursor' (Cursor),
+  --target <list>     Comma-separated: 'agy' (Antigravity), 'claude' (Claude Code), 'cursor' (Cursor),
                       'codex' (Codex CLI), or 'all' (default: all four)
   --copy              Copy files (default)
   --symlink           Symlink instead of copying (auto-updates on 'git pull' — trust this repo first)
@@ -191,7 +191,7 @@ install_into_dir() {
   local skills_prefix="$3"   # how an agent reaches the skills from the project root
   local rule_format="${4:-md}"   # md, or mdc for Cursor
 
-  mkdir -p "$base_dir/skills" "$base_dir/rules" "$base_dir/hooks/scripts" "$base_dir/scripts"
+  mkdir -p "$base_dir/skills" "$base_dir/rules" "$base_dir/hooks/scripts"
 
   for skill_path in "$REPO_DIR"/skills/*; do
     [[ -d "$skill_path" ]] || continue
@@ -221,11 +221,6 @@ install_into_dir() {
     link_or_copy "$REPO_DIR/rules/code-hygiene.md" "$base_dir/rules/code-hygiene.md"
   fi
   link_or_copy "$REPO_DIR/hooks/scripts/pre-tool-guard.py" "$base_dir/hooks/scripts/pre-tool-guard.py"
-
-  if [[ -f "$REPO_DIR/scripts/init-worktree.sh" ]]; then
-    link_or_copy "$REPO_DIR/scripts/init-worktree.sh" "$base_dir/scripts/init-worktree.sh"
-    link_or_copy "$REPO_DIR/scripts/init_worktree.py" "$base_dir/scripts/init_worktree.py"
-  fi
 
   if [[ "$include_hooks_json" == "true" ]]; then
     link_or_copy "$REPO_DIR/hooks/hooks.json" "$base_dir/hooks.json"
@@ -268,15 +263,39 @@ EOF
   echo "📝 Added the agentic-sdlc block to $file"
 }
 
+# Physical absolute path, also for a path that does not exist yet.
+real_path() {
+  python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+
 # The pre-commit hook runs the guard's file checks with no agent involved. Paths are relative to the repo top.
 GIT_HOOK_MARK="# agentic-sdlc pre-commit"
 install_git_hook() {
-  local project="$1" guard_rel="$2" hooks_dir hook
-  if ! hooks_dir="$(git -C "$project" rev-parse --git-path hooks 2>/dev/null)"; then
-    echo "⚠️  --git-hook: $project is not a git repository; no pre-commit hook installed."
+  local project="$1" guard_rel="$2" top git_dir hooks_dir hook real_project real_hooks
+  if ! top="$(git -C "$project" rev-parse --show-toplevel 2>/dev/null)" || [[ -z "$top" ]]; then
+    echo "⚠️  --git-hook: $project is not a git work tree; no pre-commit hook installed."
     return 0
   fi
+  real_project="$(real_path "$project")"
+  if [[ "$(real_path "$top")" != "$real_project" ]]; then
+    # git runs hooks from the repository root, where the guard paths installed here would not resolve.
+    echo "⚠️  --git-hook: $project is not the root of its git repository; no pre-commit hook installed."
+    echo "   The hook must be installed from the repository root (git rev-parse --show-toplevel):"
+    echo "      ./install.sh --project \"$top\" --git-hook"
+    return 0
+  fi
+  hooks_dir="$(git -C "$project" rev-parse --git-path hooks)"   # honours core.hooksPath
+  git_dir="$(git -C "$project" rev-parse --git-common-dir)"
   [[ "$hooks_dir" == /* ]] || hooks_dir="$project/$hooks_dir"
+  [[ "$git_dir" == /* ]] || git_dir="$project/$git_dir"
+  real_hooks="$(real_path "$hooks_dir")"
+  git_dir="$(real_path "$git_dir")"
+  if [[ "$real_hooks" != "$real_project"/* && "$real_hooks" != "$git_dir" && "$real_hooks" != "$git_dir"/* ]]; then
+    echo "⚠️  --git-hook: git hooks for this repository live in $hooks_dir (core.hooksPath),"
+    echo "   outside the project, so nothing was written there. To add the guard check, put this line in its pre-commit:"
+    echo "      python3 -I $guard_rel --check || exit 1"
+    return 0
+  fi
   hook="$hooks_dir/pre-commit"
   if [[ -e "$hook" ]] && ! grep -qF "$GIT_HOOK_MARK" "$hook"; then
     echo "⚠️  $hook already exists and was left alone. To add the guard check, put this line in it:"
@@ -338,11 +357,11 @@ if [[ "$SCOPE" == "project" ]]; then
 
   GUARD_REL=""
   if [[ "$WANT_AGY" == "true" || "$WANT_CODEX" == "true" ]]; then
-    # Antigravity, Gemini CLI and Codex all read skills from .agents/; hooks.json is for Antigravity / Gemini only.
+    # Antigravity and Codex both read skills from .agents/; hooks.json is for Antigravity only.
     install_into_dir "$PROJECT_DIR/.agents" "$WANT_AGY" ".agents/skills"
     GUARD_REL=".agents/hooks/scripts/pre-tool-guard.py"
     if [[ "$WANT_AGY" == "true" ]]; then
-      echo "✅ Installed for Antigravity & Gemini CLI -> $PROJECT_DIR/.agents/ ($MODE)"
+      echo "✅ Installed for Antigravity              -> $PROJECT_DIR/.agents/ ($MODE)"
     fi
     if [[ "$WANT_CODEX" == "true" ]]; then
       echo "✅ Installed for Codex                    -> $PROJECT_DIR/.agents/ ($MODE)"
@@ -387,29 +406,31 @@ if [[ "$SCOPE" == "project" ]]; then
 elif [[ "$SCOPE" == "global" ]]; then
   BACKUP_BASE="$HOME"
   BACKUP_ROOT="$HOME/.agentic-install-backups/$STAMP"
+  # Docs written into global installs say `~/...`, not the expanded $HOME: a copied command then still
+  # works when HOME has a space in it. The quotes are on purpose (shellcheck SC2088).
 
   if [[ "$WANT_AGY" == "true" ]]; then
-    install_into_dir "$HOME/.gemini/config" "true" "$HOME/.gemini/config/skills"
-    echo "✅ Installed globally for Antigravity & Gemini CLI -> $HOME/.gemini/config/ ($MODE)"
+    install_into_dir "$HOME/.gemini/config" "true" '~/.gemini/config/skills'
+    echo "✅ Installed globally for Antigravity              -> $HOME/.gemini/config/ ($MODE)"
   fi
 
   if [[ "$WANT_CLAUDE" == "true" ]]; then
-    install_into_dir "$HOME/.claude" "false" "$HOME/.claude/skills"
+    install_into_dir "$HOME/.claude" "false" '~/.claude/skills'
     echo "✅ Installed globally for Claude Code              -> $HOME/.claude/ ($MODE)"
     claude_hooks_step "$HOME/.claude/settings.json" "--global"
   fi
 
   if [[ "$WANT_CURSOR" == "true" ]]; then
-    install_into_dir "$HOME/.cursor" "false" "$HOME/.cursor/skills" "mdc"
+    install_into_dir "$HOME/.cursor" "false" '~/.cursor/skills' "mdc"
     echo "✅ Installed globally for Cursor                   -> $HOME/.cursor/skills/ ($MODE)"
     echo "ℹ️  Cursor reads no global rule files: paste $HOME/.cursor/rules/code-hygiene.mdc (without the --- header)"
     echo "   into Cursor Settings > Rules > User Rules."
   fi
 
   if [[ "$WANT_CODEX" == "true" ]]; then
-    install_into_dir "$HOME/.agents" "false" "$HOME/.agents/skills"
+    install_into_dir "$HOME/.agents" "false" '~/.agents/skills'
     echo "✅ Installed globally for Codex                    -> $HOME/.agents/ ($MODE)"
-    add_agents_md_block "$HOME/.codex/AGENTS.md" "$HOME/.agents"
+    add_agents_md_block "$HOME/.codex/AGENTS.md" '~/.agents'
   fi
 fi
 

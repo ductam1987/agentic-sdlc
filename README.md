@@ -88,7 +88,7 @@ LLMs can forget instructions when context grows; Python scripts do not. Executes
 - **`[agent-config-guard]`:** Asks before the agent edits what controls it: `settings.json` / `settings.local.json`, `hooks.json`, MCP lists (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), and the installed rules, hook and skill scripts under `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Without it an agent could switch the guard off with one file write.
 - **`[global-change-guard]`:** Asks before `curl ... | sh` (unreviewed remote code) and before `git config --global` / `--system` writes (they affect every repository on the machine).
 
-> **Protocol & limits.** On Claude Code the guard speaks the documented `hookSpecificOutput.permissionDecision` protocol (`deny` / `ask`; silence = no objection, so the normal permission prompt still applies); on Antigravity/Gemini it keeps the legacy `{"decision": ...}` output. It is a regex guard, not a sandbox: obfuscated shell (`eval`, base64) and indirect reads (`grep -r` over a folder holding secrets) are not detected — keep the `permissions.deny` rules from the snippet as a second layer. The two new guards see tool writes and literal command lines only: a script that does the same thing from inside (`bash setup.sh`) is not detected. `git push` always asks for confirmation.
+> **Protocol & limits.** On Claude Code the guard speaks the documented `hookSpecificOutput.permissionDecision` protocol (`deny` / `ask`; silence = no objection, so the normal permission prompt still applies); on Antigravity/Gemini it keeps the legacy `{"decision": ...}` output. It is a regex guard, not a sandbox: obfuscated shell (`eval`, base64) and indirect reads (`grep -r` over a folder holding secrets) are not detected — keep the `permissions.deny` rules from the snippet as a second layer. The two new guards see tool writes and literal command lines only: a script that does the same thing from inside (`bash setup.sh`) is not detected. `git push` always asks for confirmation. Cursor and Codex do not call the guard on agent actions; `pre-tool-guard.py --check` and the `--git-hook` pre-commit check apply its file rules with any agent or none (§4.7).
 
 ### 🛠️ Layer 3: 11 Specialized Agent Skills (`skills/`) — *On-Demand Workflows*
 
@@ -226,7 +226,7 @@ flowchart LR
   - [Maestro CLI](https://maestro.mobile.dev/) installed (`curl -fsSL "https://get.maestro.mobile.dev" | bash`). Run this yourself: the guard asks for confirmation when an agent pipes a download into a shell.
 - **Physical Device or Emulator:** An active Android device with USB debugging enabled.
 
-### 4.2. Quick Installation (`install.sh` — Antigravity, Gemini CLI & Claude Code)
+### 4.2. Quick Installation (`install.sh` — Antigravity, Gemini CLI, Claude Code, Cursor & Codex)
 
 Clone this repository once on your machine, then use [`install.sh`](./install.sh) to copy (default) or `--symlink` all 11 skills, the always-on rule, and the PreToolUse hook into your project (any stack) or global configuration. **Review the repo and pin a commit first** — these files steer an agent that can run shell commands:
 
@@ -253,7 +253,13 @@ chmod +x install.sh
 # Claude Code: ALSO register the guard hook + secret deny-list in .claude/settings.json (backed up first).
 # Claude Code ignores hooks.json — without this flag the guard is NOT active.
 ./install.sh --project /path/to/your-android-app --target claude --register-hooks
+
+# Cursor (.cursor/) and Codex (.agents/ + a block in AGENTS.md); targets can be combined with commas.
+# --git-hook adds a pre-commit check that works with any agent, or none (§4.7).
+./install.sh --project /path/to/your-android-app --target cursor,codex --git-hook
 ```
+
+`--target all` (the default) means all four: `agy`, `claude`, `cursor` and `codex`.
 
 Install behaviour (safe by default):
 - **Copy mode is the default.** `--symlink` makes every `git pull` here change agent behaviour in all installed projects instantly — use it only for a repo you fully trust.
@@ -268,9 +274,11 @@ Claude Code loads hooks **only** from `settings.json` (key `hooks`). Merge [`hoo
 
 #### Option B: Install Globally Across All Projects on Your Machine
 ```bash
-# Install globally into ~/.gemini/config/ (Antigravity & Gemini CLI) and ~/.claude/ (Claude Code)
+# Install globally into ~/.gemini/config/ (Antigravity & Gemini CLI), ~/.claude/ (Claude Code),
+# ~/.cursor/skills/ (Cursor) and ~/.agents/ + ~/.codex/AGENTS.md (Codex)
 ./install.sh --global --target all --register-hooks
 ```
+Cursor reads no global rule file: paste `~/.cursor/rules/code-hygiene.mdc` (without its `---` header) into *Cursor Settings → Rules → User Rules*. `--git-hook` is per project only.
 
 ### 4.3. Optional: CodeGraph call graph (used by `guard-blast`)
 
@@ -363,6 +371,33 @@ Set it up in `.agentic/project.json` (`install.sh --stack backend|web` writes th
 - **The configured command passes through the guard first.** If the guard would deny it or ask about it (a commit, a push, a secret file), `run-task.py` does not run it (exit 3).
 - **`domain_rules`** makes the domain-purity guard work in any language: a write into `path` that imports a listed module is refused. A name matches a whole module or a prefix before `.` or `/` (`express` does not match `express-validator`; `org.springframework` matches `org.springframework.web`).
 - **Limits.** Import detection is a line pattern (`import`, `from`, `using`, `use`, `#include`, `require(`, a bare quoted path as in a Go import block); a line holding only a quoted module name can be flagged by mistake, and dynamic imports are not seen. Files such as `application.yml` or `appsettings.json` are not treated as secrets because they usually hold ordinary settings; add yours to `secret_paths`.
+
+### 4.7. Other agents (Cursor, Codex, ChatGPT) and no agent at all
+
+The skills and the rule are plain Markdown, and every script is standard-library Python, so most of the toolkit works with any assistant. The guard is the part that depends on the agent: it runs on agent actions only where the agent calls it as a hook.
+
+| Part | Claude Code / Antigravity / Gemini CLI | Cursor | Codex CLI | ChatGPT (web) | No agent |
+|---|---|---|---|---|---|
+| Skills | ✅ `.claude/skills/`, `.agents/skills/` | ✅ `.cursor/skills/` | ✅ `.agents/skills/` | Paste the `SKILL.md` text into the chat | Read them as checklists |
+| Always-on rule | ✅ | ✅ `.cursor/rules/code-hygiene.mdc` (`alwaysApply: true`) | ✅ through a block in `AGENTS.md` that points at the rule | Paste it into the chat | — |
+| Guard on each agent action | ✅ (Claude Code: `--register-hooks`) | ❌ | ❌ | ❌ | — |
+| Guard file checks at commit time (`--git-hook`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Scripts (`suite-runner.py`, `run-task.py`, `validate-flow.py`, `context.py`, `cg.py`, `device.py`, `init_worktree.py`) | ✅ | ✅ | ✅ | You run them | You run them |
+
+**The guard without an agent.** `pre-tool-guard.py --check` applies the guard's file rules (secret files, `domain_rules` and `android.*` imports in `/domain/`, Maestro flow names, coordinate taps, missing assertions) to the staged files, prints one line per problem and exits 1 if it finds any. It needs no AI and no network:
+
+```bash
+python3 .agents/hooks/scripts/pre-tool-guard.py --check                  # staged files
+python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # named files, read from disk (CI)
+```
+
+`install.sh --project <dir> --git-hook` installs it as `.git/hooks/pre-commit`, so every commit is checked, whoever or whatever wrote the code. `git commit --no-verify` skips it once. A `pre-commit` hook that is already there (Husky, the pre-commit framework, your own) is left alone, and the installer prints the line to add to it.
+
+**Limits.**
+- The commit check covers files only. The command rules (`git push`, raw `maestro test`, `curl | sh`, multi-device installs) need the agent hook, so they apply only on Claude Code, Antigravity and Gemini CLI.
+- Questions the guard asks an agent (editing agent settings, `.agentic/project.json`) are skipped at commit time; they are about the agent, not about the code.
+- Codex reads the rule only because `AGENTS.md` tells it to; Cursor and Codex both decide for themselves when to load a skill. Skills that pause for your approval with `AskUserQuestion` or start a fresh session with `/clear` (Claude Code features) ask in plain text there instead; start a new chat where a skill says `/clear`.
+- `token-usage.py` reads Claude Code and Antigravity transcripts only.
 
 ---
 
@@ -619,7 +654,7 @@ agentic-sdlc/
 ├── README.md                     # Usage manual & synergy pipelines (English)
 ├── README_VI.md                  # Usage manual & synergy pipelines (Vietnamese)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Usage manual (Chinese, Japanese, Korean, French, German)
-├── install.sh                    # 1-click installer for Antigravity, Gemini CLI, and Claude Code
+├── install.sh                    # 1-click installer for Antigravity, Gemini CLI, Claude Code, Cursor and Codex
 ├── scripts/
 │   ├── init-worktree.sh          # Zero-token Android Worktree initializer script (<0.2s)
 │   ├── init_worktree.py          # Cross-platform Python worktree initializer
@@ -630,12 +665,13 @@ agentic-sdlc/
 │   ├── test_commit_policy.py     # Unit tests for the no-commit / no-attribution policy
 │   ├── test_project_config.py    # Unit tests for .agentic/project.json, installed paths and the worktree initializer
 │   ├── test_context.py           # Unit tests for the context checker and the agent-config / global-change guards
-│   └── test_stacks.py            # Unit tests for non-Android stacks: secrets, domain_rules, run-task.py
+│   ├── test_stacks.py            # Unit tests for non-Android stacks: secrets, domain_rules, run-task.py
+│   └── test_no_agent.py          # Unit tests for pre-tool-guard.py --check, the pre-commit hook and the Cursor / Codex targets
 ├── hooks/
 │   ├── hooks.json                # PreToolUse hook config for Antigravity / Gemini CLI
 │   ├── claude-settings.snippet.json  # Same hook + deny-list in Claude Code settings.json schema
 │   └── scripts/
-│       └── pre-tool-guard.py     # <20ms mechanical guard (Domain purity, Maestro YAML, CLI & Multi-device safety)
+│       └── pre-tool-guard.py     # <20ms mechanical guard (Domain purity, Maestro YAML, CLI & Multi-device safety); --check runs the file rules without an agent
 ├── templates/
 │   └── project.example.json      # Starting point for .agentic/project.json
 ├── rules/

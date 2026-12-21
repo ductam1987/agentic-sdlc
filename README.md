@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`)
 
 > 🌐 **Language:** **English** | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
-> 📐 **Architecture & Case Studies:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+> 📐 **Architecture & Case Studies:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **A production-grade, language-agnostic engineering harness for fullstack teams — Android, backend and web today, iOS planned.** Android ships with the deepest tooling (on-device Maestro runner); other stacks plug in through `.agentic/project.json` (§4.6).  
 > Powered by **11 Specialized SDLC Agent Skills**, **1 Always-On Core Rule (`rules/code-hygiene.md`)**, and **1 Zero-Token PreToolUse Hook (`hooks/hooks.json`)**—built to turn AI coding assistants from unpredictable code generators into disciplined, regression-free mobile engineering partners.
@@ -615,6 +615,7 @@ If an agent attempts to run `./gradlew ... install...` without specifying `ANDRO
 agentic-sdlc/
 ├── OVERVIEW.md                   # Architectural case studies & rationale (English)
 ├── OVERVIEW_VI.md                # Architectural case studies & rationale (Vietnamese)
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # Architectural case studies & rationale (Chinese, Japanese, Korean, French, German)
 ├── README.md                     # Usage manual & synergy pipelines (English)
 ├── README_VI.md                  # Usage manual & synergy pipelines (Vietnamese)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Usage manual (Chinese, Japanese, Korean, French, German)

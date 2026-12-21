@@ -1,5 +1,8 @@
 # Tổng Quan Kiến Trúc & Case Study Chi Tiết: Agentic SDLC (`agentic-sdlc`)
 
+> 🌐 **Ngôn ngữ (Language):** [English](./OVERVIEW.md) | **Tiếng Việt** | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)  
+> 📖 **README:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)
+
 ## 1. Mở Đầu
 
 Khi các trợ lý AI phát triển phần mềm tiến hóa từ việc gợi ý code đơn thuần sang các Agent tự chủ thực hiện chuỗi tác vụ phức tạp, các đội ngũ phát triển ứng dụng di động gặp phải những rào cản vận hành rất đặc thù. Nếu không có các quy chuẩn miền nghiêm ngặt, các mô hình ngôn ngữ lớn (LLM) thường gặp khó khăn với vòng đời (lifecycle) phức tạp của Android, tự ý sinh ra các lớp trừu tượng thừa thãi, sửa lan man sang các file lân cận và đẩy code lên mà không qua kiểm chứng thực tế.

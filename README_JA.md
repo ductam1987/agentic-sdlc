@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`)
 
 > 🌐 **言語:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | **日本語** | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
-> 📐 **アーキテクチャとケーススタディ:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+> 📐 **アーキテクチャとケーススタディ:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **フルスタックチーム向けの、本番運用レベルかつ言語に依存しないエンジニアリングハーネスです。現在は Android・バックエンド・Web に対応し、iOS は対応予定です。** Android には最も充実したツール群（オンデバイスの Maestro ランナー）が用意されており、その他のスタックは `.agentic/project.json` を通じて組み込みます（§4.6）。  
 > **11 個の専門 SDLC エージェントスキル**、**1 つの常時有効なコアルール（`rules/code-hygiene.md`）**、**1 つのゼロトークン PreToolUse フック（`hooks/hooks.json`）** によって構成され、AI コーディングアシスタントを予測不能なコード生成器から、規律があり回帰を起こさないモバイルエンジニアリングのパートナーへと変えるために作られています。
@@ -615,6 +615,7 @@ LLM トークンを一切使わずに、チケットごとに分離されたワ�
 agentic-sdlc/
 ├── OVERVIEW.md                   # アーキテクチャのケーススタディと設計根拠（英語）
 ├── OVERVIEW_VI.md                # アーキテクチャのケーススタディと設計根拠（ベトナム語）
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # アーキテクチャのケーススタディと設計根拠（中国語・日本語・韓国語・フランス語・ドイツ語）
 ├── README.md                     # 利用マニュアルと連携パイプライン（英語）
 ├── README_VI.md                  # 利用マニュアルと連携パイプライン（ベトナム語）
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # 利用マニュアル（中国語、日本語、韓国語、フランス語、ドイツ語）

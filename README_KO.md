@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`)
 
 > 🌐 **언어:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | **한국어** | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
-> 📐 **아키텍처 및 사례 연구:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+> 📐 **아키텍처 및 사례 연구:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **풀스택 팀을 위한 프로덕션급, 언어 독립적 엔지니어링 하네스 — 현재 Android, 백엔드, 웹을 지원하며 iOS는 지원 예정입니다.** 가장 깊이 있는 도구(온디바이스 Maestro 러너)는 Android에 제공되며, 다른 스택은 `.agentic/project.json`을 통해 연결됩니다(§4.6).  
 > **11개의 전문 SDLC 에이전트 스킬**, **1개의 상시 적용 핵심 규칙(`rules/code-hygiene.md`)**, **1개의 제로 토큰 PreToolUse 훅(`hooks/hooks.json`)**으로 구동되며, AI 코딩 어시스턴트를 예측 불가능한 코드 생성기에서 규율 있고 회귀 없는 모바일 엔지니어링 파트너로 바꾸기 위해 만들어졌습니다.
@@ -615,6 +615,7 @@ LLM 토큰 없이 티켓별로 격리된 워크스페이스를 생성합니다.
 agentic-sdlc/
 ├── OVERVIEW.md                   # 아키텍처 사례 연구 및 설계 근거 (영어)
 ├── OVERVIEW_VI.md                # 아키텍처 사례 연구 및 설계 근거 (베트남어)
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # 아키텍처 사례 연구 및 설계 근거 (중국어, 일본어, 한국어, 프랑스어, 독일어)
 ├── README.md                     # 사용 설명서 및 시너지 파이프라인 (영어)
 ├── README_VI.md                  # 사용 설명서 및 시너지 파이프라인 (베트남어)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # 사용 설명서 (중국어, 일본어, 한국어, 프랑스어, 독일어)

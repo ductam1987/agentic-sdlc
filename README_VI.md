@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`) — Bộ Kỹ Năng AI Agent Thực Chiến Cho Fullstack (Android/Backend/Web, iOS đang phát triển)
 
 > 🌐 **Ngôn ngữ (Language):** [English](./README.md) | **Tiếng Việt** | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
-> 📐 **Case Studies & Tư Duy Kiến Trúc:** [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md) | [English (OVERVIEW.md)](./OVERVIEW.md)
+> 📐 **Case Studies & Tư Duy Kiến Trúc:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **Hệ thống điều phối kỹ thuật (Engineering Harness) chuẩn Production, không phụ thuộc ngôn ngữ lập trình, dành cho đội ngũ Fullstack — hiện hỗ trợ Android, Backend và Web, iOS đang được lên kế hoạch.** Android có bộ công cụ sâu nhất (Maestro chạy trên thiết bị); các stack khác cấu hình qua `.agentic/project.json` (§4.6).  
 > Kết hợp **11 Kỹ năng AI Agent theo vòng đời SDLC**, **1 Quy tắc nền luôn bật (`rules/code-hygiene.md`)**, và **1 Chốt chặn Hook cơ học (`hooks/hooks.json`)**—biến các trợ lý lập trình AI từ công cụ sinh code tự phát thành cộng sự phát triển phần mềm có kỷ luật, kiểm soát hồi quy tuyệt đối.
@@ -613,6 +613,7 @@ Nếu bất kỳ Agent nào vi phạm và gõ lệnh dạng `./gradlew ... insta
 agentic-sdlc/
 ├── OVERVIEW.md                   # Case study kiến trúc & nguồn gốc ra đời (Tiếng Anh)
 ├── OVERVIEW_VI.md                # Case study kiến trúc & nguồn gốc ra đời (Tiếng Việt)
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # Case study kiến trúc (Tiếng Trung, Nhật, Hàn, Pháp, Đức)
 ├── README.md                     # Hướng dẫn sử dụng & 3 chuỗi kết hợp (Tiếng Anh)
 ├── README_VI.md                  # Hướng dẫn sử dụng & 3 chuỗi kết hợp (Tiếng Việt)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Hướng dẫn sử dụng (Tiếng Trung, Nhật, Hàn, Pháp, Đức)

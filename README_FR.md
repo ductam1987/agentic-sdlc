@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`)
 
 > 🌐 **Langue :** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | **Français** | [Deutsch](./README_DE.md)  
-> 📐 **Architecture et études de cas :** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+> 📐 **Architecture et études de cas :** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **Un cadre d'ingénierie de niveau production, indépendant du langage, pour les équipes fullstack — Android, backend et web dès aujourd'hui, iOS prévu.** Android dispose de l'outillage le plus complet (exécuteur Maestro sur appareil) ; les autres stacks se branchent via `.agentic/project.json` (§4.6).  
 > Propulsé par **11 Agent Skills SDLC spécialisées**, **1 règle de base toujours active (`rules/code-hygiene.md`)** et **1 hook PreToolUse à zéro jeton (`hooks/hooks.json`)** — conçu pour transformer les assistants de code IA, générateurs de code imprévisibles, en partenaires d'ingénierie mobile disciplinés et sans régression.
@@ -615,6 +615,7 @@ Si un agent tente d'exécuter `./gradlew ... install...` sans spécifier `ANDROI
 agentic-sdlc/
 ├── OVERVIEW.md                   # Études de cas architecturales et justifications (anglais)
 ├── OVERVIEW_VI.md                # Études de cas architecturales et justifications (vietnamien)
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # Études de cas architecturales et justifications (chinois, japonais, coréen, français, allemand)
 ├── README.md                     # Manuel d'utilisation et pipelines de synergie (anglais)
 ├── README_VI.md                  # Manuel d'utilisation et pipelines de synergie (vietnamien)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Manuel d'utilisation (chinois, japonais, coréen, français, allemand)

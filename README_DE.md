@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`)
 
 > 🌐 **Sprache:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | **Deutsch**  
-> 📐 **Architektur & Fallstudien:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+> 📐 **Architektur & Fallstudien:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **Ein produktionsreifes, sprachunabhängiges Engineering-Harness für Fullstack-Teams – heute für Android, Backend und Web, iOS ist geplant.** Android bringt das umfangreichste Tooling mit (On-Device-Maestro-Runner); andere Stacks werden über `.agentic/project.json` angebunden (§4.6).  
 > Angetrieben von **11 spezialisierten SDLC-Agent-Skills**, **1 stets aktiven Kernregel (`rules/code-hygiene.md`)** und **1 Zero-Token-PreToolUse-Hook (`hooks/hooks.json`)** – entwickelt, um KI-Coding-Assistenten von unberechenbaren Codegeneratoren in disziplinierte, regressionsfreie Engineering-Partner für Mobile-Entwicklung zu verwandeln.
@@ -615,6 +615,7 @@ Versucht ein Agent, `./gradlew ... install...` ohne Angabe von `ANDROID_SERIAL` 
 agentic-sdlc/
 ├── OVERVIEW.md                   # Architektonische Fallstudien & Begründung (Englisch)
 ├── OVERVIEW_VI.md                # Architektonische Fallstudien & Begründung (Vietnamesisch)
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # Architektonische Fallstudien & Begründung (Chinesisch, Japanisch, Koreanisch, Französisch, Deutsch)
 ├── README.md                     # Benutzerhandbuch & Synergie-Pipelines (Englisch)
 ├── README_VI.md                  # Benutzerhandbuch & Synergie-Pipelines (Vietnamesisch)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Benutzerhandbuch (Chinesisch, Japanisch, Koreanisch, Französisch, Deutsch)

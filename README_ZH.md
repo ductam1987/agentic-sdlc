@@ -1,7 +1,7 @@
 # Agentic SDLC (`agentic-sdlc`)
 
 > 🌐 **语言:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | **简体中文** | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
-> 📐 **架构与案例研究:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+> 📐 **架构与案例研究:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
 > **一套面向全栈团队、生产级、与编程语言无关的工程化框架(harness)——目前支持 Android、后端和 Web,iOS 已在规划中。** Android 拥有最完善的工具链(真机/模拟器上的 Maestro 运行器);其他技术栈通过 `.agentic/project.json` 接入(§4.6)。  
 > 由 **11 个专用 SDLC Agent 技能**、**1 条始终生效的核心规则(`rules/code-hygiene.md`)** 和 **1 个零 Token 开销的 PreToolUse 钩子(`hooks/hooks.json`)** 驱动——旨在把 AI 编码助手从难以预测的代码生成器,转变为纪律严明、不引入回归问题的移动端工程伙伴。
@@ -615,6 +615,7 @@ Android 是本工具集最初面向的技术栈,也是唯一拥有设备运行�
 agentic-sdlc/
 ├── OVERVIEW.md                   # 架构案例研究与设计依据(英文)
 ├── OVERVIEW_VI.md                # 架构案例研究与设计依据(越南语)
+├── OVERVIEW_ZH.md / OVERVIEW_JA.md / OVERVIEW_KO.md / OVERVIEW_FR.md / OVERVIEW_DE.md  # 架构案例研究与设计依据(中文、日语、韩语、法语、德语)
 ├── README.md                     # 使用手册与协同流水线(英文)
 ├── README_VI.md                  # 使用手册与协同流水线(越南语)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # 使用手册(中文、日语、韩语、法语、德语)

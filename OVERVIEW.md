@@ -1,5 +1,8 @@
 # Architectural Overview & Case Studies: Agentic SDLC (`agentic-sdlc`)
 
+> 🌐 **Language:** **English** | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)  
+> 📖 **README:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)
+
 ## 1. Introduction
 
 As AI coding assistants have evolved from simple code completion to autonomous multi-step agents, mobile engineering teams encounter distinct operational friction. Without specialized domain rules, Large Language Models (LLMs) struggle with mobile lifecycle nuances, generate speculative abstractions, accidentally refactor adjacent files, and deliver unverified patches.

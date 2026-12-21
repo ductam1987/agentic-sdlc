@@ -123,7 +123,7 @@ class LocalOnly(unittest.TestCase):
         self.assertIn("git rm --cached", proc.stdout)
 
         exclude = (self.root / ".git/info/exclude").read_text()
-        self.assertIn("/memory-bank/\n/CLAUDE.md\n", exclude)
+        self.assertIn("/memory-bank\n/CLAUDE.md\n", exclude)
         self.assertNotIn("AGENTS.md", exclude, "a tracked file is reported, not added")
         context(self.root, "exclude")
         self.assertEqual((self.root / ".git/info/exclude").read_text(), exclude, "a second run must not add lines")

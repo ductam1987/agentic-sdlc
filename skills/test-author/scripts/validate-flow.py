@@ -30,7 +30,10 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 FOLDER_PATTERN = re.compile(r"^(\d{2}-[a-z0-9-]+|regression|_.*|templates)$")
+# Same rule as MAESTRO_FILE_RE in hooks/scripts/pre-tool-guard.py: the guard denies any other name under .maestro/,
+# a `.yml` one included, so such a file is reported as an error here too.
 FILE_PATTERN = re.compile(r"^(ac-\d{2}-[a-z0-9-]+\.yaml|_.*\.yaml)$")
+FLOW_SUFFIXES = (".yaml", ".yml")  # suite-runner runs both
 ASSERTION_PATTERN = re.compile(r"^\s*-\s*(assertVisible|assertTrue|assertNotVisible):", re.MULTILINE)
 COORDINATE_TAP_PATTERN = re.compile(r"point:\s*[\"']?\s*\d+\s*,\s*\d+", re.IGNORECASE)
 EXCESSIVE_SLEEP_PATTERN = re.compile(r"^\s*-\s*sleep:\s*(\d+)", re.MULTILINE)
@@ -109,10 +112,10 @@ def main():
     if target_path.is_file():
         files = [target_path]
     else:
-        files = sorted(list(target_path.rglob("*.yaml")))
+        files = sorted(p for p in target_path.rglob("*") if p.suffix in FLOW_SUFFIXES and p.is_file())
 
     if not files:
-        print(f"{RED}No .yaml files found in {target_path}{RESET}")
+        print(f"{RED}No .yaml/.yml files found in {target_path}{RESET}")
         sys.exit(1)
 
     print(f"\n{BOLD}{BLUE}==================================================")

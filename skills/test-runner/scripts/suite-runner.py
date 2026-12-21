@@ -83,11 +83,15 @@ def run_adb(*args, binary=False, check=True):
 DEVICE_LOCK_DIR = Path(tempfile.gettempdir()) / f"android_device_locks_{os.getuid() if hasattr(os, 'getuid') else 'user'}"
 LOCK_TIMEOUT_SECONDS = 30  # Max wait time for a busy device to become free
 STALE_LOCK_AGE_SECONDS = 3600  # 1 hour max age before auto-clearing stale lock
+UNREADABLE_LOCK_GRACE_SECONDS = 5  # an unreadable lock younger than this may still be being written
+HANDOFF_GRACE_SECONDS = 60  # --open-terminal: how long the lock waits for the Terminal child to take it over
+# A device serial reaches adb, a shell command and AppleScript: allow only what real serials use.
+DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 
 def _is_pid_alive(pid: int) -> bool:
     """Checks if a process ID is currently running on the system."""
-    if not pid or pid <= 0:
+    if not isinstance(pid, int) or pid <= 0:
         return False
     try:
         os.kill(pid, 0)
@@ -100,33 +104,78 @@ def _is_pid_alive(pid: int) -> bool:
         return False
 
 
+def _file_identity(path: Path):
+    st = path.stat()
+    return st.st_ino, st.st_mtime_ns
+
+
+def _read_lock(lock_file: Path):
+    """(identity, data) of an existing lock, data None when unreadable; None when there is no lock."""
+    try:
+        ident = _file_identity(lock_file)
+        data = json.loads(lock_file.read_text(encoding="utf-8"))
+        return ident, (data if isinstance(data, dict) else None)
+    except FileNotFoundError:
+        return None
+    except Exception:
+        try:
+            return _file_identity(lock_file), None
+        except OSError:
+            return None
+
+
+def _lock_is_stale(lock_file: Path, data) -> bool:
+    now = time.time()
+    if data is None:  # unreadable: corrupt only once old enough not to be a lock that is still being written
+        try:
+            return now - lock_file.stat().st_mtime > UNREADABLE_LOCK_GRACE_SECONDS
+        except OSError:
+            return False
+    handoff_until = data.get("handoff_until")
+    if isinstance(handoff_until, (int, float)) and now < handoff_until:
+        return False  # the parent exited on purpose; its --open-terminal child is about to take the lock over
+    acquired_at = data.get("acquired_at")
+    acquired_at = acquired_at if isinstance(acquired_at, (int, float)) else 0
+    return now - acquired_at > STALE_LOCK_AGE_SECONDS or not _is_pid_alive(data.get("pid"))
+
+
+def _remove_if_same(lock_file: Path, ident) -> None:
+    """Removes the lock only while it is still the file judged stale, never a fresh lock taken meanwhile."""
+    try:
+        if _file_identity(lock_file) == ident:
+            lock_file.unlink()
+    except OSError:
+        pass
+
+
+def _write_lock_tmp(device_id: str, data: Dict[str, Any]) -> Path:
+    """Writes the lock JSON completely to a temp file next to the lock, so the lock never appears half-written."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{device_id}.", suffix=".tmp", dir=str(DEVICE_LOCK_DIR))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    return Path(tmp)
+
+
 def get_device_lock_info(device_id: str) -> Optional[Dict[str, Any]]:
     """Reads lock info for device if active. Cleans up stale locks automatically."""
     lock_file = DEVICE_LOCK_DIR / f"{device_id}.lock"
-    if not lock_file.exists():
+    found = _read_lock(lock_file)
+    if found is None:
         return None
-    try:
-        data = json.loads(lock_file.read_text(encoding="utf-8"))
-        pid = data.get("pid")
-        acquired_at = data.get("acquired_at", 0)
-        if (time.time() - acquired_at > STALE_LOCK_AGE_SECONDS) or not _is_pid_alive(pid):
-            try:
-                lock_file.unlink(missing_ok=True)
-            except Exception:
-                pass
-            return None
-        return data
-    except Exception:
-        try:
-            lock_file.unlink(missing_ok=True)
-        except Exception:
-            pass
+    ident, data = found
+    if _lock_is_stale(lock_file, data):
+        _remove_if_same(lock_file, ident)
         return None
+    return data if data is not None else {"pid": None, "target": "lock being written"}
 
 
-def acquire_device_lock(device_id: str, target: str = "") -> bool:
-    """Acquires lock for device_id under current PID."""
-    DEVICE_LOCK_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+def acquire_device_lock(device_id: str, target: str = "", take_handoff: bool = False) -> bool:
+    """Atomically acquires the lock for device_id under the current PID; False while another live run holds it.
+
+    The lock is written to a temp file and hard-linked into place, so of several runners racing for one device
+    exactly one wins. A lock already held by this PID counts as acquired. `take_handoff` (the --open-terminal
+    child) takes over the lock its parent left in handoff.
+    """
     lock_file = DEVICE_LOCK_DIR / f"{device_id}.lock"
     data = {
         "device_id": device_id,
@@ -134,12 +183,56 @@ def acquire_device_lock(device_id: str, target: str = "") -> bool:
         "target": target,
         "acquired_at": time.time(),
     }
+    tmp = None
     try:
-        lock_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        return True
+        DEVICE_LOCK_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = _write_lock_tmp(device_id, data)
+        for attempt in range(2):  # the second attempt follows the removal of a stale lock
+            try:
+                os.link(tmp, lock_file)
+                return True
+            except FileExistsError:
+                pass
+            found = _read_lock(lock_file)
+            if found is None:
+                continue  # released meanwhile
+            ident, current = found
+            if current is not None and current.get("pid") == os.getpid():
+                return True
+            handoff_until = (current or {}).get("handoff_until")
+            if take_handoff and isinstance(handoff_until, (int, float)) and time.time() < handoff_until:
+                os.replace(tmp, lock_file)
+                tmp = None
+                return True
+            if attempt or not _lock_is_stale(lock_file, current):
+                return False
+            _remove_if_same(lock_file, ident)
+        return False
     except Exception as e:
         print(f"Warning: Failed to write lock file for {device_id}: {e}")
         return False
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def mark_lock_handoff(device_id: str, grace: int = HANDOFF_GRACE_SECONDS) -> None:
+    """Before exiting on purpose (--open-terminal), keeps our lock valid for `grace` seconds so the child can take it."""
+    lock_file = DEVICE_LOCK_DIR / f"{device_id}.lock"
+    found = _read_lock(lock_file)
+    if not found or not found[1] or found[1].get("pid") != os.getpid():
+        return
+    tmp = None
+    try:
+        tmp = _write_lock_tmp(device_id, dict(found[1], handoff_until=time.time() + grace))
+        os.replace(tmp, lock_file)
+    except Exception as e:
+        print(f"Warning: Failed to hand the lock for {device_id} over: {e}")
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def release_device_lock(device_id: str):
@@ -160,8 +253,9 @@ def setup_lock_cleanup(device_id: str):
     atexit.register(lambda: release_device_lock(device_id))
 
     def _sig_handler(signum, frame):
-        release_device_lock(device_id)
-        sys.exit(128 + signum)
+        # Take main()'s interrupt path, so the summary, checkpoint and final progress line are still written.
+        # The lock is released at the end of main(), or by the atexit hook if the interrupt lands elsewhere.
+        raise KeyboardInterrupt
 
     try:
         signal.signal(signal.SIGINT, _sig_handler)
@@ -170,10 +264,21 @@ def setup_lock_cleanup(device_id: str):
         pass
 
 
-def detect_device(device_arg=None, target="", enable_lock=True):
+def _lock_holder(device_id: str) -> str:
+    info = get_device_lock_info(device_id)
+    if not info:
+        return "another run"
+    target_desc = f" ({info.get('target')})" if info.get("target") else ""
+    return f"PID {info.get('pid')}{target_desc}"
+
+
+def detect_device(device_arg=None, target="", enable_lock=True, take_handoff=False):
     """Detects connected device ID, auto-leases a free device if multiple exist, or validates the provided one."""
     env_serial = os.environ.get("ANDROID_SERIAL")
     explicit_device = device_arg or (env_serial.strip() if env_serial else None)
+    if explicit_device and not DEVICE_ID_RE.match(explicit_device):
+        sys.exit(f"BLOCKED: Invalid device serial {explicit_device!r} (--device / ANDROID_SERIAL): "
+                 "only letters, digits and . _ : - are allowed.")
 
     try:
         out = run_adb("devices")
@@ -200,66 +305,55 @@ def detect_device(device_arg=None, target="", enable_lock=True):
             return explicit_device
         return pool[0]
 
+    # Every check below is the atomic acquire itself: a device is ours only once the lock was actually taken.
     # Case 1: Explicit device specified by user / flag / ANDROID_SERIAL
     if explicit_device:
         if explicit_device not in devices:
             sys.exit(f"BLOCKED: Specified device '{explicit_device}' not found in active devices: {devices}")
-        lock_info = get_device_lock_info(explicit_device)
-        if lock_info and lock_info.get("pid") != os.getpid():
-            other_pid = lock_info.get("pid")
-            target_desc = f" ({lock_info.get('target')})" if lock_info.get("target") else ""
-            print(f"⚠️  Specified device '{explicit_device}' is currently locked by PID {other_pid}{target_desc}.")
-            waited = 0
-            while waited < LOCK_TIMEOUT_SECONDS:
-                time.sleep(2)
-                waited += 2
-                lock_info = get_device_lock_info(explicit_device)
-                if not lock_info or lock_info.get("pid") == os.getpid():
-                    break
-                print(f"⏳ Waiting for device '{explicit_device}' to be released ({waited}/{LOCK_TIMEOUT_SECONDS}s)...")
-            if lock_info and lock_info.get("pid") != os.getpid():
-                sys.exit(f"BLOCKED: Device '{explicit_device}' is busy (PID {lock_info.get('pid')}). Please wait or use another emulator.")
-        acquire_device_lock(explicit_device, target)
-        return explicit_device
+        if acquire_device_lock(explicit_device, target, take_handoff):
+            return explicit_device
+        print(f"⚠️  Specified device '{explicit_device}' is currently locked by {_lock_holder(explicit_device)}.")
+        waited = 0
+        while waited < LOCK_TIMEOUT_SECONDS:
+            time.sleep(2)
+            waited += 2
+            if acquire_device_lock(explicit_device, target, take_handoff):
+                return explicit_device
+            print(f"⏳ Waiting for device '{explicit_device}' to be released ({waited}/{LOCK_TIMEOUT_SECONDS}s)...")
+        sys.exit(f"BLOCKED: Device '{explicit_device}' is busy ({_lock_holder(explicit_device)}). Please wait or use another emulator.")
 
     # Case 2: Only 1 candidate device connected
     if len(pool) == 1:
         dev = pool[0]
-        lock_info = get_device_lock_info(dev)
-        if lock_info and lock_info.get("pid") != os.getpid():
-            other_pid = lock_info.get("pid")
-            print(f"⏳ Single device '{dev}' is currently busy (PID {other_pid}). Waiting for release...")
-            waited = 0
-            while waited < LOCK_TIMEOUT_SECONDS:
-                time.sleep(2)
-                waited += 2
-                lock_info = get_device_lock_info(dev)
-                if not lock_info or lock_info.get("pid") == os.getpid():
-                    break
-            if lock_info and lock_info.get("pid") != os.getpid():
-                sys.exit(f"BLOCKED: Device '{dev}' is busy (PID {lock_info.get('pid')}). Please wait or start a second emulator.")
-        acquire_device_lock(dev, target)
-        return dev
+        if acquire_device_lock(dev, target, take_handoff):
+            return dev
+        print(f"⏳ Single device '{dev}' is currently busy ({_lock_holder(dev)}). Waiting for release...")
+        waited = 0
+        while waited < LOCK_TIMEOUT_SECONDS:
+            time.sleep(2)
+            waited += 2
+            if acquire_device_lock(dev, target, take_handoff):
+                return dev
+        sys.exit(f"BLOCKED: Device '{dev}' is busy ({_lock_holder(dev)}). Please wait or start a second emulator.")
 
     # Case 3: Multiple devices connected -> Smart Auto-Lease!
-    # Check all available devices and pick the first free (unlocked) one
+    # Try every available device and take the first one whose lock we get
     start_wait = time.time()
     first_attempt = True
     while True:
         for dev in pool:
-            lock_info = get_device_lock_info(dev)
-            if not lock_info or lock_info.get("pid") == os.getpid():
+            if acquire_device_lock(dev, target, take_handoff):
                 if not first_attempt:
                     print(f"✅ Device released! Auto-leased: {dev}")
                 else:
                     print(f"🤖 Multiple emulators detected {pool}. Auto-leased available device: {dev}")
-                acquire_device_lock(dev, target)
                 return dev
 
         first_attempt = False
         elapsed = int(time.time() - start_wait)
         if elapsed >= LOCK_TIMEOUT_SECONDS:
-            busy_summary = ", ".join([f"{d} (PID {get_device_lock_info(d).get('pid')})" for d in pool if get_device_lock_info(d)])
+            holders = {d: get_device_lock_info(d) for d in pool}  # read once: a lock may go away between reads
+            busy_summary = ", ".join(f"{d} (PID {info.get('pid')})" for d, info in holders.items() if info)
             sys.exit(f"BLOCKED: All connected emulators are busy: [{busy_summary}]. Timed out after {LOCK_TIMEOUT_SECONDS}s.")
 
         print(f"⏳ All emulators busy ({pool}). Waiting for a free device ({elapsed}/{LOCK_TIMEOUT_SECONDS}s)...")
@@ -570,12 +664,8 @@ def find_flows(target_path, filter_pattern=None):
         if target.suffix in (".yaml", ".yml"):
             flows.append(str(target.resolve()))
     elif target.is_dir():
-        for p in sorted(target.rglob("*.yaml")):
-            if "_nav" in p.parts or p.name.startswith("_"):
-                continue
-            flows.append(str(p.resolve()))
-        for p in sorted(target.rglob("*.yml")):
-            if "_nav" in p.parts or p.name.startswith("_"):
+        for p in sorted(target.rglob("*")):  # one walk for both suffixes
+            if p.suffix not in (".yaml", ".yml") or "_nav" in p.parts or p.name.startswith("_") or not p.is_file():
                 continue
             flows.append(str(p.resolve()))
 
@@ -623,8 +713,13 @@ def reset_app_state(package_name, splash_activity, device_id):
 _REDACTIONS = [
     (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer|basic)?\s*[A-Za-z0-9._~+/=-]{8,}"), r"\1[REDACTED]"),
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{12,}"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)\b((?:set-)?cookie\s*:\s*)[^\r\n=]*=[^\r\n]*"), r"\1[REDACTED]"),
     (re.compile(
-        r"(?i)\b((?:access|refresh|id|auth|api|session|client)?[_-]?(?:token|secret|password|passwd|pwd|api[_-]?key|otp))"
+        r"(?i)([?&][\w.-]*?(?:token|secret|password|passwd|pwd|key|sig|signature|auth|code|session|sid|jwt|ticket"
+        r"|credential)=)[^&#\s\"'<>]+"
+    ), r"\1[REDACTED]"),
+    (re.compile(
+        r"(?i)(?<![A-Za-z0-9])((?:access|refresh|id|auth|api|session|client)?[_-]?(?:token|secret|password|passwd|pwd|api[_-]?key|otp))"
         r"(\"?\s*[:=]\s*\"?)[^\s\"',&}]+"
     ), r"\1\2[REDACTED]"),
     (re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[REDACTED-JWT]"),
@@ -653,13 +748,18 @@ def _run_git(*args):
     return res.stdout if res.returncode == 0 else b""
 
 
-def run_fingerprint(package_name, device_id):
+def run_fingerprint(package_name, device_id, exclude_dirs=()):
     """Identity of 'what is being tested': source tree state + the build currently installed on the device.
 
     Resume is only valid while this is unchanged — otherwise a stale PASSED would be reported for code that
     was never re-tested. Test assets (.maestro, plans, agent config) are excluded: flows are hashed per case.
+    `exclude_dirs` (the run's own output and issue folders) are left out too: the run itself writes there.
     """
     excl = [":(exclude).maestro", ":(exclude)plans", ":(exclude).claude", ":(exclude).agents", ":(exclude).worktrees"]
+    for d in exclude_dirs:
+        rel = os.path.relpath(os.path.abspath(d))
+        if rel != "." and not rel.startswith(".."):  # a pathspec outside the repo would make git fail
+            excl.append(f":(exclude){rel}")
     head = _run_git("rev-parse", "HEAD").strip().decode("utf-8", "replace")
     h = hashlib.sha1()
     h.update(_run_git("diff", "HEAD", "--", ".", *excl))
@@ -679,6 +779,23 @@ def run_fingerprint(package_name, device_id):
     except Exception:
         build_part = ""
     return f"{git_part}|{build_part}"
+
+
+def write_json_atomic(path, data):
+    """Writes JSON to a temp file in the same folder, then renames it over `path`: a crash or Ctrl+C mid-write
+    leaves the previous file intact instead of a truncated one."""
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def file_sha1(path):
@@ -701,6 +818,8 @@ def capture_failure_artifacts(device_id, output_debug_dir, ac_code):
     logcat_path = os.path.join(output_debug_dir, f"logcat_{ac_code}_{ts}.txt")
 
     img_captured = False
+    # The device paths go through the device shell: keep only characters that need no quoting there.
+    device_name = re.sub(r"[^A-Za-z0-9._-]", "_", f"{ac_code}_{ts}")
 
     # 1. Primary: Direct screencap binary stream via ADB
     try:
@@ -715,7 +834,7 @@ def capture_failure_artifacts(device_id, output_debug_dir, ac_code):
     # 2. Fallback: On-device screencap & pull (solves corrupted stream or slow pipe)
     if not img_captured:
         try:
-            device_tmp = f"/sdcard/fail_{ac_code}_{ts}.png"
+            device_tmp = f"/sdcard/fail_{device_name}.png"
             run_adb("-s", device_id, "shell", "screencap", "-p", device_tmp, check=False)
             run_adb("-s", device_id, "pull", device_tmp, screenshot_path, check=False)
             run_adb("-s", device_id, "shell", "rm", "-f", device_tmp, check=False)
@@ -726,7 +845,7 @@ def capture_failure_artifacts(device_id, output_debug_dir, ac_code):
 
     # 3. Capture View Hierarchy via uiautomator dump for instant selector analysis
     try:
-        device_dump = f"/sdcard/dump_{ac_code}_{ts}.xml"
+        device_dump = f"/sdcard/dump_{device_name}.xml"
         run_adb("-s", device_id, "shell", "uiautomator", "dump", device_dump, check=False)
         run_adb("-s", device_id, "pull", device_dump, hierarchy_path, check=False)
         run_adb("-s", device_id, "shell", "rm", "-f", device_dump, check=False)
@@ -780,7 +899,7 @@ def parse_yaml_steps_to_reproduce(yaml_path):
                 break
     except Exception:
         steps.append("Follow the interactions specified in the test flow")
-    return steps
+    return [redact(s) for s in steps]
 
 
 def generate_issue_report(flow_meta, error_msg, artifacts, issues_dir):
@@ -863,7 +982,13 @@ def run_maestro_flow(maestro_bin, device_id, flow_path, debug_dir):
     # Robust pass/fail parsing
     has_passed_count = bool(re.search(r"Passed:\s*([1-9]\d*)", output, re.IGNORECASE))
     has_failed_count = bool(re.search(r"Failed:\s*([1-9]\d*)", output, re.IGNORECASE))
-    has_failed_marker = "FAILED" in output or "✗" in output or "Assertion error" in output
+    if res.returncode == 0:
+        # Exit 0: only a Maestro step status line ending in FAILED counts; a label such as
+        # `Assert that "Upload FAILED" is visible... COMPLETED` must not turn a pass into a failure.
+        has_failed_word = bool(re.search(r"\bFAILED(?:\x1b\[[0-9;]*m)?[ \t\r]*$", output, re.MULTILINE))
+    else:
+        has_failed_word = "FAILED" in output
+    has_failed_marker = has_failed_word or "✗" in output or "Assertion error" in output
 
     if res.returncode == 0:
         passed = not has_failed_count and not has_failed_marker
@@ -1206,7 +1331,9 @@ def main():
             "A placeholder default would reset the wrong app."
         )
 
-    device_id = detect_device(args.device, target=str(args.target), enable_lock=enable_lock)
+    # The Terminal child takes over the lock its parent left in handoff (see mark_lock_handoff below).
+    device_id = detect_device(args.device, target=str(args.target), enable_lock=enable_lock,
+                              take_handoff=args.terminal_child)
     os.environ["ANDROID_SERIAL"] = device_id
 
     lock_handed_off = False
@@ -1282,6 +1409,7 @@ def main():
         run_time = dt.datetime.now().strftime("%H:%M:%S")
         divider = "═" * 70
         monitor_title = f"Test Monitor [{device_id}]"
+        as_title = monitor_title.replace('\\', '\\\\').replace('"', '\\"')  # AppleScript string literal
         banner_text = f"🔄 [{run_time}] E2E RUN ({device_id}): {args.target}"
         banner_cmd = (
             f"printf '\\033]0;%s\\007' {shlex.quote(monitor_title)} && "
@@ -1302,6 +1430,9 @@ def main():
         term_program = os.environ.get("TERM_PROGRAM", "").lower()
         launched = False
         force_new_term = "true" if args.new_terminal else "false"
+        if enable_lock:
+            # This process exits once the Terminal is launched: keep the lock valid until the child takes it over.
+            mark_lock_handoff(device_id)
 
         if "iterm" in term_program:
             escaped_cmd = full_cmd.replace('\\', '\\\\').replace('"', '\\"')
@@ -1314,7 +1445,7 @@ def main():
                         repeat with t in tabs of w
                             repeat with s in sessions of t
                                 try
-                                    if name of s contains "{monitor_title}" or name of w contains "{monitor_title}" then
+                                    if name of s contains "{as_title}" or name of w contains "{as_title}" then
                                         set targetSession to s
                                         select w
                                         select t
@@ -1356,7 +1487,7 @@ def main():
                 if not {force_new_term} then
                     repeat with w in windows
                         try
-                            if name of w contains "{monitor_title}" then
+                            if name of w contains "{as_title}" then
                                 set targetTab to selected tab of w
                                 set index of w to 1
                                 exit repeat
@@ -1386,10 +1517,13 @@ def main():
             print("⏳ Tests are now running live in the external Terminal window.")
             print("⛔ DO NOT re-run with --headless. Wait for `🏁 COMPLETED` in the progress log.")
             return 0
+        if enable_lock:
+            mark_lock_handoff(device_id, grace=0)  # no Terminal: the suite runs here, nothing is handed off
 
     # For in-process or terminal-child runs, ensure lock is refreshed with current PID and cleanup registered
     if enable_lock:
-        acquire_device_lock(device_id, str(args.target))
+        if not acquire_device_lock(device_id, str(args.target), take_handoff=args.terminal_child):
+            sys.exit(f"BLOCKED: Lost the lock on device '{device_id}' to another run ({_lock_holder(device_id)}).")
         setup_lock_cleanup(device_id)
 
     # Output directory setup
@@ -1416,7 +1550,8 @@ def main():
     # Checkpoint handling
     # A checkpoint is only valid for the exact code + installed build it was produced against. Without this, a
     # PASSED recorded before a fix would be skipped (never re-run) and reported as verified after it.
-    current_fp = run_fingerprint(args.app_pkg, device_id) if args.app_pkg else ""
+    current_fp = run_fingerprint(args.app_pkg, device_id, exclude_dirs=[out_dir, issues_dir]) if args.app_pkg else ""
+    flow_paths = {f["path"] for f in flows}
     checkpoint_data = {"completed": {}, "passed": 0, "failed": 0, "fingerprint": current_fp}
     if args.resume and checkpoint_file.exists():
         try:
@@ -1435,9 +1570,10 @@ def main():
                     d = completed[p]
                     if d.get("status") != "PASSED" or d.get("flow_sha1") != file_sha1(p):
                         del completed[p]
-                checkpoint_data["passed"] = len(completed)
+                # Entries of flows outside this run (another --filter) stay for later resumes but are not counted.
+                checkpoint_data["passed"] = sum(1 for p in completed if p in flow_paths)
                 checkpoint_data["failed"] = 0
-                print(f"Resuming from checkpoint: {len(completed)} already verified.")
+                print(f"Resuming from checkpoint: {checkpoint_data['passed']} already verified.")
         except Exception as e:
             print(f"Warning: could not read checkpoint ({e}), starting clean.")
     if args.resume and not current_fp.strip("|"):
@@ -1566,8 +1702,7 @@ def main():
                 f.write(f"{log_line}\n")
 
             # Save checkpoint atomically
-            with open(checkpoint_file, "w", encoding="utf-8") as f:
-                json.dump(checkpoint_data, f, indent=2)
+            write_json_atomic(checkpoint_file, checkpoint_data)
 
             # Check fail-fast condition
             if args.fail_fast and failed_count >= args.fail_fast:
@@ -1577,10 +1712,11 @@ def main():
                 break
     except KeyboardInterrupt:
         interrupted = True
-        msg = "\n🛑 Suite interrupted by user (Ctrl+C). Writing summary and token report..."
+        msg = "\n🛑 Suite interrupted (Ctrl+C / SIGTERM). Writing summary and token report..."
         print(msg, flush=True)
         with open(progress_log, "a", encoding="utf-8") as f:
             f.write(f"{msg.strip()}\n")
+        write_json_atomic(checkpoint_file, checkpoint_data)  # everything finished so far stays resumable
 
     total_suite_duration = time.time() - start_suite_time
     mins, secs = divmod(int(total_suite_duration), 60)
@@ -1606,6 +1742,8 @@ def main():
         f.write("| Step | AC | Title | Result | Duration | Evidence / Issue |\n")
         f.write("|---|---|---|---|---|---|\n")
         for p, d in checkpoint_data.get("completed", {}).items():
+            if p not in flow_paths:
+                continue
             status_icon = "✅ Passed" if d["status"] == "PASSED" else "❌ FAILED"
             step_col = d.get("step") or "—"
             issue_link = f"[{os.path.basename(d['issue'])}]({d['issue']})" if "issue" in d else f"`{os.path.basename(p)}`"

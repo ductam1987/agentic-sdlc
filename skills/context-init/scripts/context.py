@@ -121,7 +121,7 @@ def cmd_exclude(root: pathlib.Path, paths: list[str]) -> int:
         print(f"{root} is not a git work tree; nothing to exclude.")
         return 0
     if not paths:
-        paths = [MEMORY_DIR + "/"] + [name for name in INSTRUCTION_FILES if (root / name).exists()]
+        paths = [MEMORY_DIR] + [name for name in INSTRUCTION_FILES if (root / name).exists()]
     exclude = root / git(root, "rev-parse", "--git-path", "info/exclude").stdout.strip()
     exclude.parent.mkdir(parents=True, exist_ok=True)
     current = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
@@ -135,10 +135,12 @@ def cmd_exclude(root: pathlib.Path, paths: list[str]) -> int:
         already_tracked = git(root, "ls-files", "--", rel.rstrip("/")).stdout.splitlines()
         if already_tracked:  # an ignore rule would not hide it, so do not pretend to
             tracked.extend(already_tracked)
-        elif git(root, "check-ignore", "-q", rel.rstrip("/") + ("/x" if rel.endswith("/") else "")).returncode == 0:
+        elif any(git(root, "check-ignore", "-q", probe).returncode == 0
+                 for probe in (rel.rstrip("/"), rel.rstrip("/") + "/x")):  # "/x": a `dir/` rule, folder not made yet
             print(f"already ignored: {rel}")
         else:
-            added.append("/" + rel)
+            # No trailing slash: `/memory-bank/` matches only a real folder, not the symlink a worktree gets.
+            added.append("/" + rel.rstrip("/"))
     if added:
         with open(exclude, "a", encoding="utf-8") as handle:
             if current and not current.endswith("\n"):
@@ -160,11 +162,13 @@ def cmd_backup(root: pathlib.Path, paths: list[str]) -> int:
     # Inside the git dir a backup can never be staged or show up in `git status`.
     base = pathlib.Path(git_dir.stdout.strip()) / "agentic-backup" if git_dir.returncode == 0 else root / ".agentic-backup"
     for raw in paths:
-        src = (root / raw).resolve()
-        if root not in src.parents:
+        path = root / raw
+        # Resolve only the folder: a symlink (CLAUDE.md -> AGENTS.md) is moved itself, never its target.
+        src = path.parent.resolve() / path.name
+        if path.name in ("", ".", "..") or root not in src.parents:
             print(f"skipped (outside the project): {raw}")
             continue
-        if not src.exists():
+        if not (src.exists() or src.is_symlink()):
             print(f"skipped (does not exist): {raw}")
             continue
         dst = base / stamp / src.relative_to(root)

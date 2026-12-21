@@ -21,6 +21,7 @@ import json
 import os
 import pathlib
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -54,12 +55,41 @@ def guard_objection(root: pathlib.Path, command: str) -> str:
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
     proc = subprocess.run([sys.executable, "-I", str(GUARD)], input=payload, capture_output=True, text=True,
                           env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)})
+    # A guard that crashed has not checked the command: refuse rather than read its silence as "no objection".
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip().splitlines() or [""])[-1]
+        return f"the guard failed (exit {proc.returncode}){': ' + detail if detail else ''}"
     if not proc.stdout.strip():
         return ""
     try:
-        return json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-    except (ValueError, KeyError):
-        return "the guard returned an unreadable answer"
+        return str(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+    except (ValueError, KeyError, TypeError):
+        return "the guard failed: it returned an unreadable answer"
+
+
+def stop_process_group(proc: subprocess.Popen, grace: float = 5.0) -> None:
+    """SIGTERM to the command's whole process group, SIGKILL to whatever is left after `grace` seconds."""
+    if not hasattr(os, "killpg"):  # Windows: no process groups here
+        proc.kill()
+        proc.wait()
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        proc.poll()  # reap the shell so it does not linger as a zombie member of the group
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
 
 
 def main() -> int:
@@ -85,17 +115,26 @@ def main() -> int:
 
     log_dir = root / ".agentic" / "runs"
     log_dir.mkdir(parents=True, exist_ok=True)
+    ignore = log_dir / ".gitignore"
+    if not ignore.exists():  # build logs can hold tokens and paths: never committable, installer or not
+        ignore.write_text("# run-task.py logs — never commit.\n*\n", encoding="utf-8")
     log = log_dir / f"{args.task}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
     started = time.monotonic()
     timed_out = False
     with open(log, "w", encoding="utf-8") as handle:
         handle.write(f"$ {command}\n")
         handle.flush()
+        # Own session = own process group, so a timeout stops the whole command tree, not just /bin/sh.
+        proc = subprocess.Popen(command, shell=True, cwd=root, stdout=handle, stderr=subprocess.STDOUT,
+                                start_new_session=True)
         try:
-            code = subprocess.run(command, shell=True, cwd=root, stdout=handle, stderr=subprocess.STDOUT,
-                                  timeout=args.timeout).returncode
+            code = proc.wait(timeout=args.timeout)
         except subprocess.TimeoutExpired:
+            stop_process_group(proc)
             code, timed_out = 4, True
+        except KeyboardInterrupt:  # the new session no longer receives the terminal's Ctrl+C itself
+            stop_process_group(proc)
+            raise
     seconds = time.monotonic() - started
     rel_log = log.relative_to(root)
 

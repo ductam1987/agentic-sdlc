@@ -10,13 +10,13 @@
 Pour maximiser le pragmatisme et éliminer le surcoût des appels d'outils, ce dépôt sépare **les garde-fous de code toujours actifs (règles)**, **les vérifications mécaniques à zéro jeton (hooks)** et **les workflows propres à chaque tâche (skills)** :
 
 - **1 règle de base toujours active (`rules/code-hygiene.md`)** : impose une conception Lean SOLID (avant le code), une documentation limitée à l'intention (pendant le code) et une simplification YAGNI (après le code) sur chaque ligne de code, sans aucune invocation manuelle.
-- **1 hook PreToolUse à zéro jeton (`hooks/hooks.json` et `hooks/scripts/pre-tool-guard.py`)** : s'exécute en <20ms avant les écritures de fichiers ou les commandes shell pour bloquer mécaniquement `import android.*` dans `/domain/`, les flows Maestro YAML invalides (taps `point:` ou assertions manquantes) et les commandes brutes `maestro test` qui font fuir les jetons.
+- **1 hook PreToolUse à zéro jeton (`hooks/hooks.json` et `hooks/scripts/pre-tool-guard.py`)** : s'exécute en moins de 0,1 s avant les écritures de fichiers ou les commandes shell pour bloquer mécaniquement `import android.*` dans `/domain/`, les flows Maestro YAML invalides (taps `point:` ou assertions manquantes) et les commandes brutes `maestro test` qui font fuir les jetons.
 - **11 Agent Skills spécialisées (`skills/`)**, organisées par phase du SDLC :
   - **`plan-*`** : normalisation des exigences et découpage architectural (`plan-feature`, `plan-slicing`).
   - **`code-*`** : extraction de la logique de domaine pure (`code-domain`).
   - **`guard-*`** : confinement du rayon d'impact et listes blanches de sécurité (`guard-blast`).
   - **`test-*`** : investigation des défauts, rédaction des tests et exécution sur appareil (`test-hunter`, `test-author`, `test-runner`).
-  - **`flow-*`** : orchestration multi-skills en boucle fermée (`flow-bug`).
+  - **`flow-*`** : orchestration multi-skills en boucle fermée (`flow-bug`, `flow-task`).
   - **`ship-*`** : audit des diffs et livraison en production (`ship-mr`).
   - **`context-*`** : fichier d'instructions du projet et memory bank à taille plafonnée (`context-init`).
 
@@ -27,7 +27,7 @@ Pour maximiser le pragmatisme et éliminer le surcoût des appels d'outils, ce d
 ### `rules/code-hygiene.md` — Lean SOLID · documentation « pourquoi » uniquement · simplification YAGNI
 - **Problème rencontré sur le terrain :** les premières itérations répartissaient la qualité du code entre trois skills distinctes (`code-solid`, `code-doc`, `code-simplify`). Au quotidien, les développeurs invoquaient rarement trois commandes slash différentes simplement pour écrire du code propre, et les orchestrateurs gaspillaient plusieurs appels d'outil `read_file` à charger de maigres checklists.
 - **Pourquoi elle est devenue une règle unique :** la qualité du code est un **invariant**, pas une étape facultative du workflow. Chaque ligne de code écrite par l'agent doit, par défaut, respecter Lean SOLID, comporter des commentaires à forte valeur informative et rester allégée selon YAGNI.
-- **Solution concrète et valeur :** regroupe les trois phases en une seule règle toujours active de 45 lignes :
+- **Solution concrète et valeur :** regroupe les trois phases en une seule règle toujours active (`rules/code-hygiene.md`) :
   1. **Avant le code (Lean SOLID) :** remet en cause les abstractions inutiles (*« Cette interface a-t-elle vraiment 2 implémentations ou plus ? »*).
   2. **Pendant le code (documentation « pourquoi » uniquement) :** proscrit les commentaires qui paraphrasent la syntaxe ; exige que chaque affirmation causale d'un commentaire soit vérifiée par rapport aux lignes de code réelles.
   3. **Après le code (simplification YAGNI) :** aplatit les imbrications profondes avec des clauses de garde, supprime les logs de débogage (`Log.d`) et interdit d'élargir la visibilité à `public` uniquement pour les tests.

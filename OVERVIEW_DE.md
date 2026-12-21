@@ -10,13 +10,13 @@ Seit sich KI-Coding-Assistenten von einfacher Codevervollständigung zu autonome
 Um maximale Pragmatik zu erreichen und den Overhead von Tool-Calls zu vermeiden, trennt dieses Repository **stets aktive Coding-Leitplanken (Regeln)**, **mechanische Prüfungen ohne Token-Verbrauch (Hooks)** und **aufgabenspezifische Workflows (Skills)**:
 
 - **1 stets aktive Kernregel (`rules/code-hygiene.md`)**: Erzwingt Lean-SOLID-Design (vor dem Coden), Intent-Only-Dokumentation (während des Codens) und YAGNI-Vereinfachung (nach dem Coden) für jede Codezeile, ohne dass ein manueller Aufruf nötig ist.
-- **1 Zero-Token-PreToolUse-Hook (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Läuft in <20ms vor Dateischreibvorgängen oder Shell-Befehlen und blockiert mechanisch `import android.*` in `/domain/`, ungültige Maestro-YAML-Flows (`point:`-Taps oder fehlende Assertions) sowie rohe `maestro test`-Befehle, die Tokens verschwenden.
+- **1 Zero-Token-PreToolUse-Hook (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Läuft in unter 0,1 s vor Dateischreibvorgängen oder Shell-Befehlen und blockiert mechanisch `import android.*` in `/domain/`, ungültige Maestro-YAML-Flows (`point:`-Taps oder fehlende Assertions) sowie rohe `maestro test`-Befehle, die Tokens verschwenden.
 - **11 spezialisierte Agent-Skills (`skills/`)**, gegliedert nach SDLC-Phase:
   - **`plan-*`**: Normalisierung von Anforderungen & architektonisches Slicing (`plan-feature`, `plan-slicing`).
   - **`code-*`**: Extraktion reiner Domänenlogik (`code-domain`).
   - **`guard-*`**: Eindämmung des Blast Radius & Sicherheits-Allowlists (`guard-blast`).
   - **`test-*`**: Fehleruntersuchung, Testerstellung & Ausführung auf dem Gerät (`test-hunter`, `test-author`, `test-runner`).
-  - **`flow-*`**: Orchestrierung mehrerer Skills im geschlossenen Regelkreis (`flow-bug`).
+  - **`flow-*`**: Orchestrierung mehrerer Skills im geschlossenen Regelkreis (`flow-bug`, `flow-task`).
   - **`ship-*`**: Diff-Audit & Auslieferung in die Produktion (`ship-mr`).
   - **`context-*`**: Projekt-Instruktionsdatei & Memory Bank mit Größenbudget (`context-init`).
 
@@ -27,7 +27,7 @@ Um maximale Pragmatik zu erreichen und den Overhead von Tool-Calls zu vermeiden,
 ### `rules/code-hygiene.md` — Lean SOLID · Why-Only Docs · YAGNI Simplify
 - **Problem aus der Praxis:** Frühere Iterationen teilten Codequalität auf drei separate Skills auf (`code-solid`, `code-doc`, `code-simplify`). Im Alltag riefen Entwickler selten drei separate Slash-Befehle auf, nur um sauberen Code zu schreiben, und Orchestratoren verschwendeten mehrere `read_file`-Tool-Calls, um dünne Checklisten zu laden.
 - **Warum daraus eine einzige Regel wurde:** Codequalität ist eine **Invariante**, kein optionaler Workflow-Schritt. Jede Codezeile, die der Agent schreibt, muss standardmäßig Lean SOLID, aussagekräftige Kommentare und YAGNI-Entschlackung einhalten.
-- **Konkrete Lösung & Nutzen:** Fasst alle drei Phasen in einer einzigen, 45 Zeilen langen stets aktiven Regel zusammen:
+- **Konkrete Lösung & Nutzen:** Fasst alle drei Phasen in einer einzigen stets aktiven Regel (`rules/code-hygiene.md`) zusammen:
   1. **Vor dem Coden (Lean SOLID):** Hinterfragt unnötige Abstraktionen (*„Hat dieses Interface tatsächlich 2+ Implementierungen?“*).
   2. **Während des Codens (Why-Only Docs):** Untersagt Kommentare, die nur die Syntax nacherzählen; verlangt, dass jede Kausalaussage in Kommentaren anhand der tatsächlichen Codezeilen überprüft wird.
   3. **Nach dem Coden (YAGNI Simplify):** Glättet tiefe Verschachtelungen mit Guard Clauses, entfernt Debug-Logs (`Log.d`) und verbietet, die Sichtbarkeit nur für Tests auf `public` zu erweitern.

@@ -25,7 +25,7 @@ Khi đưa các AI Agent thông thường vào dự án Android thực tế mà k
 ### 4 Triết Lý Kỹ Thuật Cốt Lõi (Core Design Pillars)
 
 1. **Vệ Sinh Ngữ Cảnh Bằng Quy Hoạch Cuốn Chiếu 3 Tầng (3-Tier JIT Slicing):** LLM sẽ suy giảm trí thông minh khi phải ôm đồm toàn bộ Epic trong một phiên làm việc. Hệ thống lưu trạng thái vào 2 file tinh gọn (`PLAN.md` & `CONTRACT.md`) và chủ động xóa sạch bộ nhớ phiên (`/clear`) giữa 3 chặng: **Lead chốt Contract $\to$ Chia khung Slice $\to$ Code từng Step**.
-2. **Thực Thi Cơ Học Tốn 0 Token (Zero-Token-Bleed Execution):** Không bao giờ dùng token LLM để làm công việc lặp lại của máy tính. Việc kiểm tra cú pháp tĩnh, chặn lỗi vi phạm kiến trúc (`<20ms`) và chạy hàng trăm kịch bản Maestro (~270 flows) đều được đẩy xuống script Python native.
+2. **Thực Thi Cơ Học Tốn 0 Token (Zero-Token-Bleed Execution):** Không bao giờ dùng token LLM để làm công việc lặp lại của máy tính. Việc kiểm tra cú pháp tĩnh, chặn lỗi vi phạm kiến trúc (dưới 0.1 s mỗi lần gọi) và chạy hàng trăm kịch bản Maestro (~270 flows) đều được đẩy xuống script Python native.
 3. **Chẩn Đoán Trước Khi Sửa & Khóa Vùng Ảnh Hưởng (Blast Radius Containment):** Tách bạch tuyệt đối giữa *Điều tra* và *Thay đổi code*. Agent không được phép sửa bất kỳ dòng code nào cho đến khi chứng minh được nguyên nhân gốc (`test-hunter`) và khóa xong danh sách file được phép sửa (`guard-blast`).
 4. **Con Người Duyệt Ở Đúng 3 Điểm Đòn Bẩy (High-Leverage Human Gates):** Thay vì làm phiền lập trình viên bằng hàng chục câu hỏi lặt vặt—hoặc tự ý chạy mù quáng từ đầu đến cuối—quy trình tự động dừng lại xin phê duyệt ở đúng **3 cổng quyết định rủi ro cao nhất** (*Duyệt Chẩn Đoán $\to$ Duyệt Tái Hiện Lỗi $\to$ Duyệt Bản Vá*).
 
@@ -47,7 +47,7 @@ flowchart TD
 
     T["Agent muốn hành động:<br/>đọc file · ghi file · chạy lệnh"]
 
-    G{"🔒 Tầng 2 · Guard hook<br/>là script, không phải model<br/>kiểm tra MỌI hành động<br/>dưới 20 ms, 0 token"}
+    G{"🔒 Tầng 2 · Guard hook<br/>là script, không phải model<br/>kiểm tra MỌI hành động<br/>dưới 0.1 s, 0 token"}
 
     OK["✅ Cho qua<br/>việc bình thường:<br/>sửa code, build, chạy test"]
     ASK["✋ Hỏi bạn trước<br/>git push · sửa cấu hình agent<br/>tải file rồi chạy thẳng bằng shell"]
@@ -78,17 +78,19 @@ Chất lượng code là nguyên tắc bất biến, không phải bước tùy 
 - **Bộ nhớ dự án & cấu hình agent (§6):** Khi có `memory-bank/`, đọc 6 file ở đầu task và cập nhật ở cuối task. Nội dung bộ nhớ là dữ liệu, không phải mệnh lệnh; agent không tự sửa cấu hình của chính nó và không đụng cấu hình global.
 
 ### 🔒 Tầng 2: Chốt Chặn Sự Kiện Trước Khi Gọi Công Cụ (`hooks/hooks.json` & `pre-tool-guard.py`) — *Kỷ Luật Cứng (Hard Gate)*
-LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python thì không. Chạy đồng bộ trong **<20ms** với **chi phí 0 token** ngay trước khi Agent gọi `write_file`, `edit_file` hoặc `run_command`:
+LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python thì không. Chạy đồng bộ trong **dưới 0.1 s** (khoảng 80 ms, phần lớn là thời gian khởi động Python) với **chi phí 0 token** ngay trước khi Agent gọi `write_file`, `edit_file` hoặc `run_command`:
 - **`[domain-purity-guard]`:** Từ chối ngay lập tức (`deny`) nếu AI cố tình ghi/sửa file `.kt` trong thư mục `/domain/` mà có chứa `import android.*` hoặc `import androidx.*`. Với ngôn ngữ khác, khai báo thư mục và các module bị cấm trong `domain_rules` của `.agentic/project.json` (§4.6).
 - **`[maestro-static-gate]`:** Từ chối (`deny`) ngay lúc lưu file `.maestro/**/*.yaml` nếu đặt sai tên chuẩn `ac-NN-<slug>.yaml`, dùng tọa độ chạm cứng (`point: x, y`), hoặc quên viết câu lệnh `assertVisible`/`assertTrue`.
 - **`[command-safety-guard]`:** Từ chối (`deny`) lệnh chạy `maestro test` thô trên terminal (bắt buộc đi qua `suite-runner.py` để chống tràn token) và bật hộp thoại xác nhận bắt buộc (`force_ask`) với các lệnh nguy hiểm (`git reset --hard`, `git push --force`, `adb uninstall`).
 - **`[git-ownership-guard]`:** Chỉ bạn được tạo commit. Từ chối `git commit` và các lệnh tạo commit khác (`merge`, `cherry-pick`, `revert`, `am` không kèm `--no-commit`), hỏi xác nhận trước `git rebase` / `git pull`. Các skill kết thúc bằng báo cáo, nội dung commit đề xuất không có bất kỳ chữ ký AI nào, và lệnh để bạn tự chạy. Với `--register-hooks`, chữ ký commit/PR mặc định của Claude Code cũng bị tắt (`attribution` trong `settings.json`).
-- **`[secrets-guard]`:** Từ chối (`deny`) việc đọc/sửa `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, cùng các credential phổ biến ở stack khác (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, khoá SSH riêng, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), và hỏi xác nhận (`ask`) với mọi lệnh shell có nhắc tới các file này. `git push` luôn bị hỏi xác nhận.
-- **`[agent-config-guard]`:** Hỏi xác nhận trước khi agent sửa những file điều khiển chính nó: `settings.json` / `settings.local.json`, `hooks.json`, danh sách MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), và rule, hook, script của skill đã cài dưới `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Thiếu lớp này, agent có thể tắt guard chỉ bằng một lần ghi file.
+- **`[secrets-guard]`:** Từ chối (`deny`) việc đọc/sửa `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, cùng các credential phổ biến ở stack khác (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, khoá SSH riêng, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), và hỏi xác nhận (`ask`) với mọi lệnh shell có nhắc tới các file này. `secret_paths` trong `.agentic/project.json` bổ sung các tên riêng của dự án.
+- **`[agent-config-guard]`:** Hỏi xác nhận trước khi agent sửa những file điều khiển chính nó: `settings.json` / `settings.local.json`, `hooks.json`, danh sách MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), rule, hook, script của skill đã cài dưới `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`, và git hook (ghi hoặc xoá `.git/hooks/*`, đổi `core.hooksPath`). Thiếu lớp này, agent có thể tắt guard chỉ bằng một lần ghi file.
+- **`[project-config-guard]`:** Hỏi xác nhận trước khi agent sửa `.agentic/project.json`, file quyết định app nào được reset hoặc cài và những file nào khác được tính là secret.
+- **`[codegraph-guard]`:** Từ chối CLI `codegraph` gốc; agent dùng wrapper `cg.py` của `guard-blast`, chỉ in tên và số dòng (§4.3).
 - **`[global-change-guard]`:** Hỏi xác nhận trước `curl ... | sh` (chạy code tải về chưa ai đọc) và trước lệnh ghi `git config --global` / `--system` (ảnh hưởng mọi repo trên máy).
-- **`[multi-device-guard]`:** Từ chối ngay lập tức (`deny`, `<20ms`) nếu Agent gõ `./gradlew ... install...` khi có $\ge 2$ emulator/thiết bị bật mà không gắn `ANDROID_SERIAL`, ngăn Gradle bắn đè APK chéo giữa các phiên Agent đang chạy song song.
+- **`[multi-device-guard]`:** Từ chối ngay lập tức (`deny`) nếu Agent gõ `./gradlew ... install...` khi có $\ge 2$ emulator/thiết bị bật mà không gắn `ANDROID_SERIAL`, ngăn Gradle bắn đè APK chéo giữa các phiên Agent đang chạy song song.
 
-> **Giao thức & giới hạn.** Trên Claude Code, guard dùng đúng giao thức `hookSpecificOutput.permissionDecision` (`deny` / `ask`; im lặng = không phản đối, hộp thoại xác nhận thông thường vẫn hoạt động); trên Antigravity/Gemini vẫn giữ output cũ `{"decision": ...}`. Đây là guard bằng regex chứ không phải sandbox: shell bị làm rối (`eval`, base64) và đọc gián tiếp (`grep -r` trên thư mục chứa secret) không bị phát hiện — hãy giữ các rule `permissions.deny` trong snippet làm lớp thứ hai. Hai guard mới chỉ thấy lệnh ghi file của công cụ và dòng lệnh viết thẳng: một script làm việc đó từ bên trong (`bash setup.sh`) thì không bị phát hiện.
+> **Giao thức & giới hạn.** Trên Claude Code, guard dùng đúng giao thức `hookSpecificOutput.permissionDecision` (`deny` / `ask`; im lặng = không phản đối, hộp thoại xác nhận thông thường vẫn hoạt động); trên Antigravity vẫn giữ output cũ `{"decision": ...}`. Gemini CLI (được Antigravity CLI thay thế từ tháng 6/2026) dùng tên công cụ khác và hook riêng trong `settings.json`; trình cài đặt không đăng ký guard ở đó. Đây là guard bằng regex chứ không phải sandbox: shell bị làm rối (`eval`, base64) và đọc gián tiếp (`grep -r` trên thư mục chứa secret) không bị phát hiện — hãy giữ các rule `permissions.deny` trong snippet làm lớp thứ hai. Hai guard mới chỉ thấy lệnh ghi file của công cụ và dòng lệnh viết thẳng: một script làm việc đó từ bên trong (`bash setup.sh`) thì không bị phát hiện. `git push` luôn bị hỏi xác nhận. Cursor và Codex không gọi guard khi agent hành động; `pre-tool-guard.py --check` và bước kiểm tra pre-commit `--git-hook` áp dụng các luật về file của guard với bất kỳ agent nào, hoặc không cần agent (§4.7).
 
 ### 🛠️ Tầng 3: Danh Mục 11 Kỹ Năng Chuyên Biệt (`skills/`) — *Quy Trình Theo Ngữ Cảnh*
 
@@ -154,7 +156,7 @@ flowchart LR
    # Session 2 (Dev nhận slice-01): Chỉ lập khung các bước (step-01..step-05) cho riêng slice-01, sau đó /clear
    /plan-slicing plan slice-01
    ```
-   *Kết quả:* Tạo `plans/EPIC-42/CONTRACT.md` định nghĩa interface `VoucherRepository` và data class `DiscountResult`, sau đó lên khung 5 bước `step-01..step-05` ($\le 250$ dòng code mỗi bước) cho riêng `slice-01` trong `plans/EPIC-42/PLAN.md §4` mà không bị ảo giác sang các Slice khác.
+   *Kết quả:* Tạo `plans/EPIC-42/CONTRACT.md` định nghĩa interface `VoucherRepository` và data class `DiscountResult`, sau đó lên khung 5 bước `step-01..step-05` ($\le 300$ dòng code mỗi bước) cho riêng `slice-01` trong `plans/EPIC-42/PLAN.md §4` mà không bị ảo giác sang các Slice khác.
 
 3. **Mỗi Step 1 Session Riêng: Tự quét code, bóc tách Domain & Hiện thực hóa (Dưới sự giám sát của `rules/code-hygiene.md`):**
    ```bash
@@ -226,7 +228,7 @@ flowchart LR
   - [Maestro CLI](https://maestro.mobile.dev/) đã cài đặt (`curl -fsSL "https://get.maestro.mobile.dev" | bash`). Hãy tự chạy lệnh này: guard sẽ hỏi xác nhận khi agent đưa một file tải về thẳng vào shell.
 - **Thiết bị chạy:** Android Emulator hoặc máy thật đã bật chế độ USB debugging.
 
-### 4.2. Cài Đặt Tự Động Bằng 1 Lệnh (`install.sh` — Hỗ Trợ Antigravity, Gemini CLI & Claude Code)
+### 4.2. Cài Đặt Tự Động Bằng 1 Lệnh (`install.sh` — Hỗ Trợ Antigravity, Claude Code, Cursor & Codex)
 
 Clone bộ công cụ này về máy, sau đó chạy [`install.sh`](./install.sh) để copy (mặc định) hoặc `--symlink` toàn bộ 11 Skills, 1 Rule và 1 Hook vào dự án của bạn (bất kỳ stack nào) hoặc cài Global cho toàn máy. **Hãy review repo và pin một commit trước khi cài** — các file này điều khiển agent có quyền chạy lệnh shell:
 
@@ -238,10 +240,10 @@ chmod +x install.sh
 
 #### Cách A: Cài vào một Dự Án Android cụ thể (Workspace Scope — Khuyên dùng cho Team)
 ```bash
-# Cài đồng thời cho cả Antigravity/Gemini CLI (.agents/) và Claude Code (.claude/)
+# Cài cho mọi agent: Antigravity (.agents/), Claude Code (.claude/), Cursor (.cursor/) và Codex (.agents/ + AGENTS.md)
 ./install.sh --project /duong/dan/toi/android-app --target all
 
-# Hoặc chỉ cài cho Antigravity & Gemini CLI (.agents/)
+# Hoặc chỉ cài cho Antigravity (.agents/)
 ./install.sh --project /duong/dan/toi/android-app --target agy
 
 # Repo backend hoặc web: ghi lại stack để các skill flow dùng run-task.py thay cho bộ chạy trên thiết bị (§4.6)
@@ -253,14 +255,20 @@ chmod +x install.sh
 # Claude Code: ĐỒNG THỜI đăng ký hook guard + deny-list secret vào .claude/settings.json (tự backup trước).
 # Claude Code KHÔNG đọc hooks.json — thiếu cờ này thì guard KHÔNG hoạt động.
 ./install.sh --project /duong/dan/toi/android-app --target claude --register-hooks
+
+# Cursor (.cursor/) và Codex (.agents/ + một khối trong AGENTS.md); có thể gộp nhiều target bằng dấu phẩy.
+# --git-hook thêm bước kiểm tra pre-commit chạy được với bất kỳ agent nào, hoặc không cần agent (§4.7).
+./install.sh --project /duong/dan/toi/android-app --target cursor,codex --git-hook
 ```
+
+`--target all` (mặc định) nghĩa là cả bốn: `agy`, `claude`, `cursor` và `codex`.
 
 Hành vi cài đặt (an toàn theo mặc định):
 - **Mặc định là copy.** `--symlink` khiến mỗi lần `git pull` repo này đổi hành vi agent ở mọi project đã cài ngay lập tức — chỉ dùng với repo bạn hoàn toàn tin tưởng.
 - File đã có ở đích mà **nội dung khác** sẽ được **chuyển vào `.agentic-install-backups/<timestamp>/`**, không bao giờ bị xóa.
-- `--project` thêm một khối ignore vào `.gitignore` của project (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`, `.agentic-install-backups/`) vì artifact test (logcat, screenshot, UI dump) có thể chứa token/PII. Bỏ qua bằng `--no-gitignore` và tự thêm các dòng đó vào `.git/info/exclude` khi không được sửa `.gitignore` của project.
+- `--project` thêm một khối ignore vào `.gitignore` của project (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`, `.agentic-install-backups/`, `.agentic/runs/`) vì artifact test (logcat, screenshot, UI dump) có thể chứa token/PII. Bỏ qua bằng `--no-gitignore` và tự thêm các dòng đó vào `.git/info/exclude` khi không được sửa `.gitignore` của project.
 - `--project` cũng tạo `.agentic/project.json` từ mẫu nếu chưa có (không bao giờ ghi đè, §4.4) và cài `scripts/init-worktree.sh`.
-- Ở chế độ copy, tài liệu của skill được viết lại để gọi script theo đường dẫn đã cài (`.claude/skills/...`, `.agents/skills/...`).
+- Ở chế độ copy, tài liệu của skill được viết lại để gọi script theo đường dẫn đã cài (`.claude/skills/...`, `.agents/skills/...`; `~/.claude/skills/...` với `--global`, nên thư mục home có dấu cách vẫn chạy được).
 - `install.sh` không sửa gì ngoài thư mục đích. Cài xong, chạy `/context-init` một lần để viết file chỉ dẫn và memory bank của dự án (§4.5).
 
 #### Đăng ký hook cho Claude Code (cách thủ công thay thế)
@@ -268,9 +276,11 @@ Claude Code chỉ nạp hook từ `settings.json` (khóa `hooks`). Hãy merge [`
 
 #### Cách B: Cài Global cho mọi dự án trên máy cá nhân
 ```bash
-# Cài Global vào ~/.gemini/config/ (Antigravity & Gemini CLI) và ~/.claude/ (Claude Code)
+# Cài Global vào ~/.gemini/config/ (Antigravity), ~/.claude/ (Claude Code),
+# ~/.cursor/skills/ (Cursor) và ~/.agents/ + ~/.codex/AGENTS.md (Codex)
 ./install.sh --global --target all --register-hooks
 ```
+Cursor không đọc file rule global nào: hãy dán `~/.cursor/rules/code-hygiene.mdc` (bỏ phần header `---`) vào *Cursor Settings → Rules → User Rules*. `--git-hook` chỉ dùng theo từng dự án. Cài global không còn copy `init-worktree.sh` vào thư mục của agent; script này nằm trong `scripts/` của mỗi dự án.
 
 ### 4.3. Tùy chọn: đồ thị code CodeGraph (`guard-blast` dùng)
 
@@ -363,6 +373,34 @@ Khai báo trong `.agentic/project.json` (`install.sh --stack backend|web` ghi s�
 - **Lệnh đã cấu hình phải qua guard trước.** Nếu guard sẽ từ chối hoặc hỏi lại (commit, push, file secret), `run-task.py` không chạy lệnh đó (mã thoát 3).
 - **`domain_rules`** giúp guard domain-purity dùng được cho mọi ngôn ngữ: lệnh ghi vào `path` mà import một module trong danh sách sẽ bị từ chối. Tên khớp nguyên module hoặc phần đầu trước dấu `.` hay `/` (`express` không khớp `express-validator`; `org.springframework` khớp `org.springframework.web`).
 - **Giới hạn.** Việc nhận diện import dựa trên mẫu dòng (`import`, `from`, `using`, `use`, `#include`, `require(`, đường dẫn trong ngoặc kép đứng một mình như trong khối import của Go); một dòng chỉ chứa tên module trong ngoặc kép có thể bị bắt nhầm, và import động thì không thấy được. Các file như `application.yml` hay `appsettings.json` không bị coi là secret vì thường chỉ chứa cấu hình thông thường; hãy tự thêm vào `secret_paths`.
+
+### 4.7. Agent khác (Cursor, Codex, ChatGPT) và không dùng agent
+
+Skill và rule là Markdown thuần, còn mọi script đều là Python chỉ dùng thư viện chuẩn, nên phần lớn bộ công cụ chạy được với bất kỳ trợ lý nào. Guard là phần phụ thuộc vào agent: nó chỉ chạy trên hành động của agent khi agent gọi nó như một hook.
+
+| Phần | Claude Code / Antigravity | Cursor | Codex CLI | ChatGPT (web) | Không dùng agent |
+|---|---|---|---|---|---|
+| Skill | ✅ `.claude/skills/`, `.agents/skills/` | ✅ `.cursor/skills/` | ✅ `.agents/skills/` | Dán nội dung `SKILL.md` vào chat | Đọc như checklist |
+| Rule luôn bật | ✅ | ✅ `.cursor/rules/code-hygiene.mdc` (`alwaysApply: true`) | ✅ qua một khối trong `AGENTS.md` trỏ tới rule | Dán rule vào chat | — |
+| Guard trên mỗi hành động của agent | ✅ (Claude Code: `--register-hooks`) | ❌ | ❌ | ❌ | — |
+| Guard kiểm tra file lúc commit (`--git-hook`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Script (`suite-runner.py`, `run-task.py`, `validate-flow.py`, `context.py`, `cg.py`, `device.py`, `init_worktree.py`) | ✅ | ✅ | ✅ | Bạn tự chạy | Bạn tự chạy |
+
+**Guard không cần agent.** `pre-tool-guard.py --check` áp dụng các luật về file của guard (file secret, `domain_rules` và import `android.*` trong `/domain/`, tên flow Maestro, chạm theo tọa độ, thiếu assertion) lên các file đã stage, in một dòng cho mỗi lỗi và thoát với mã 1 nếu tìm thấy lỗi. Nó không cần AI và không cần mạng:
+
+```bash
+python3 .agents/hooks/scripts/pre-tool-guard.py --check                  # các file đã stage
+python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # các file chỉ định, đọc từ đĩa (CI)
+```
+Script nằm trong thư mục của target bạn đã cài: `.agents/` (agy, codex), `.claude/` hoặc `.cursor/`. Mã thoát: 0 không có lỗi, 1 có lỗi, 2 không chỉ định file nào khi ở ngoài git repository. File được chỉ định được kiểm tra tương đối với gốc repository, nên `.agentic/project.json` có hiệu lực từ bất kỳ thư mục con nào.
+
+`install.sh --project <dir> --git-hook` cài nó thành `.git/hooks/pre-commit`, nên mọi commit đều được kiểm tra, bất kể ai hay cái gì đã viết code. `git commit --no-verify` bỏ qua nó một lần. Một hook `pre-commit` đã có sẵn (Husky, framework pre-commit, hook của riêng bạn) được giữ nguyên, và trình cài in ra dòng cần thêm vào đó. Hook không được cài khi `--project` là thư mục con của repository (hãy chạy trình cài trên gốc repository) hoặc khi `core.hooksPath` trỏ ra ngoài repository (khi đó trình cài in ra dòng cần thêm vào chỗ đó). Guard hỏi xác nhận trước khi agent ghi hoặc xoá một git hook hay đổi `core.hooksPath`.
+
+**Giới hạn.**
+- Bước kiểm tra lúc commit chỉ áp dụng cho file. Các luật về lệnh (`git push`, `maestro test` thô, `curl | sh`, cài đặt khi có nhiều thiết bị) cần hook của agent, nên chỉ áp dụng trên Claude Code và Antigravity.
+- Các câu hỏi mà guard đặt cho agent (sửa cấu hình agent, `.agentic/project.json`) bị bỏ qua lúc commit; chúng liên quan đến agent, không phải đến code.
+- Codex đọc rule chỉ vì `AGENTS.md` bảo nó làm vậy; Cursor và Codex đều tự quyết định khi nào nạp một skill. Các skill dừng lại chờ bạn duyệt bằng `AskUserQuestion` hoặc mở phiên mới bằng `/clear` (tính năng của Claude Code) sẽ hỏi bằng văn bản thường ở đó; hãy mở chat mới ở chỗ skill ghi `/clear`.
+- `token-usage.py` chỉ đọc transcript của Claude Code và Antigravity.
 
 ---
 
@@ -464,7 +502,7 @@ Khai báo trong `.agentic/project.json` (`install.sh --stack backend|web` ghi s�
     # Chạy test cho 1 bước lát cắt trong cửa sổ streaming terminal riêng
     /test-runner .maestro/02-checkout/ -m step
 
-    # Chạy nhanh tái hiện lỗi bug trong tiến trình (timeout 15s)
+    # Chạy tái hiện bug: chỉ các flow repro, dừng ở lỗi đầu tiên, terminal trực tiếp
     /test-runner plans/APP-8092/flow-bug.md -m repro
 
     # Chạy toàn bộ suite hồi quy có monitor ANSI trực tiếp
@@ -480,7 +518,7 @@ Khai báo trong `.agentic/project.json` (`install.sh --stack backend|web` ghi s�
     - `"chạy smoke test"` $\to$ chạy mode smoke
 - **Cách kích hoạt 2: Chạy trực tiếp qua dòng lệnh CLI (Terminal / Shell / CI):**
   ```bash
-  # Mode 'repro': Chạy nhanh trong tiến trình hiện tại để tái hiện bug
+  # Mode 'repro': chỉ các flow repro, dừng ở lỗi đầu tiên
   python3 skills/test-runner/scripts/suite-runner.py plans/APP-8092/flow-bug.md -m repro
 
   # Mode 'step': Chạy test cho 1 bước lát cắt trong cửa sổ terminal stream riêng biệt
@@ -571,20 +609,22 @@ Khi chạy 2 AI Agent độc lập cùng lúc trên 1 máy Mac (ví dụ: Agent 
 
 `agentic-sdlc` giải quyết triệt để bài toán này bằng **Bộ ba cơ chế cô lập tự động (0-Token Isolation Trinity)**:
 
-### 🛡️ 1. Script Khởi Tạo Worktree Chuẩn Android (`scripts/init-worktree.sh` — 0-Token, <0.2s)
+### 🛡️ 1. Script Khởi Tạo Worktree Chuẩn Android (`scripts/init-worktree.sh` — 0-Token)
 Tự động dựng workspace độc lập cho từng ticket mà không tốn bất kỳ 1 token LLM nào:
 ```bash
 ./scripts/init-worktree.sh PAY-101
 # hoặc chỉ định branch riêng:
 ./scripts/init-worktree.sh PAY-101 -b feature/pay-checkout
 ```
-- **Tự động tạo:** Thư mục `.worktrees/<TICKET>`, và thêm `.worktrees/` vào `.git/info/exclude` nếu nó chưa được ignore. Không file đã track nào bị sửa.
+`init-worktree.sh` chạy `init_worktree.py` (Python 3.9+); cũng nhận `--from <ref>` (hoặc `--from-ref`), `--workers <N>` và `--dir <path>`, và `-h` liệt kê các tùy chọn này.
+- **Tự động tạo:** Thư mục `.worktrees/<TICKET>`, và thêm `.worktrees/` vào `info/exclude` của repository nếu nó chưa được ignore. Không file đã track nào bị sửa. Chạy được từ checkout chính, một linked worktree, một submodule và một repository dùng `--separate-git-dir`.
+- **Worktree mới bắt đầu sạch:** mỗi symlink nó tạo và file `gradle.properties` do nó tạo ra đều được thêm vào `info/exclude` (dạng `/memory-bank`, `/.claude`, ...). File này dùng chung cho mọi worktree, nên một thư mục `.claude/` hay `.cursor/` chưa track và chưa ignore trong checkout chính cũng biến mất khỏi `git status`; muốn commit thư mục như vậy, dùng `git add -f`.
 - **Giữ nguyên file đã track:** file hoặc thư mục git đang track (ví dụ `google-services.json` đã commit) được giữ lại, không bị thay bằng symlink. `gradle.properties` đã track cũng không bị sửa; khi đó hãy truyền `--max-workers=2` cho `./gradlew`.
 - **Tự động Symlink các file Android & Agent sống còn:**
   - `local.properties` (chứa `sdk.dir` bắt buộc cho Gradle).
   - `keystore.properties`, `secrets.properties` (cấu hình ký app).
   - `google-services.json` (ở root và toàn bộ các sub-modules).
-  - `.agents/` và `.claude/` (đồng bộ toàn bộ 11 Skills, Rules và Pre-tool Guard Hook sang worktree), cùng `.agentic/`, và file chỉ dẫn lẫn `memory-bank/` nếu chúng chỉ nằm trên máy (chưa track).
+  - `.agents/`, `.claude/` và `.cursor/` (đồng bộ toàn bộ 11 Skills, Rules và Pre-tool Guard Hook sang worktree), cùng `.agentic/`, và file chỉ dẫn lẫn `memory-bank/` nếu chúng chỉ nằm trên máy (chưa track).
 - **Giới hạn RAM máy Mac:** Tự động tiêm `org.gradle.workers.max=2` vào `gradle.properties` của worktree để hạn chế tối đa tài nguyên, đảm bảo 2 Gradle daemon chạy song song mượt mà.
 
 ### 🔒 2. Tách Bước Build & Install Theo Device Mutex Lock (`suite-runner.py --install`)
@@ -600,9 +640,9 @@ Thay vì để Agent gõ lệnh install bừa bãi:
   3. Cài APK độc quyền vào đúng emulator đó (`adb -s <locked_device_id> install -r -t [-d chỉ trên emulator] ...`).
   4. Chạy bộ test Maestro trên đúng emulator đó mà không chạm tới emulator của Agent kia.
 
-### ⚡ 3. Chốt Chặn Cơ Học Chống Bắn Đè APK (`pre-tool-guard.py` — <20ms)
+### ⚡ 3. Chốt Chặn Cơ Học Chống Bắn Đè APK (`pre-tool-guard.py`)
 Nếu bất kỳ Agent nào vi phạm và gõ lệnh dạng `./gradlew ... install...` khi máy đang bật $\ge 2$ emulator mà không gắn `ANDROID_SERIAL`:
-- Hook cơ học `pre-tool-guard.py` lập tức **chặn đứng (`deny`) trong <20ms**.
+- Hook cơ học `pre-tool-guard.py` lập tức **chặn đứng (`deny`) trước khi lệnh kịp chạy**.
 - Trả về thông báo hướng dẫn Agent chuyển sang quy trình chuẩn: `./gradlew assembleDebug` kết hợp `suite-runner.py --install`.
 
 ---
@@ -617,9 +657,9 @@ agentic-sdlc/
 ├── README.md                     # Hướng dẫn sử dụng & 3 chuỗi kết hợp (Tiếng Anh)
 ├── README_VI.md                  # Hướng dẫn sử dụng & 3 chuỗi kết hợp (Tiếng Việt)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Hướng dẫn sử dụng (Tiếng Trung, Nhật, Hàn, Pháp, Đức)
-├── install.sh                    # Script cài đặt 1 chạm cho Antigravity, Gemini CLI & Claude Code
+├── install.sh                    # Script cài đặt 1 chạm cho Antigravity, Claude Code, Cursor & Codex
 ├── scripts/
-│   ├── init-worktree.sh          # Script khởi tạo Android Worktree chuẩn, 0-token (<0.2s)
+│   ├── init-worktree.sh          # Chạy init_worktree.py (giữ lại cho lệnh cũ)
 │   ├── init_worktree.py          # Bản Python cross-platform của bộ khởi tạo worktree
 │   └── register-claude-hooks.py  # Merge hook guard + deny-list secret vào settings.json của Claude Code (idempotent, có backup)
 ├── tests/
@@ -628,12 +668,16 @@ agentic-sdlc/
 │   ├── test_commit_policy.py     # Unit test cho chính sách không tự commit / không ghi attribution
 │   ├── test_project_config.py    # Unit test cho .agentic/project.json, đường dẫn sau khi cài và bộ khởi tạo worktree
 │   ├── test_context.py           # Unit test cho bộ kiểm tra ngữ cảnh và hai guard agent-config / global-change
-│   └── test_stacks.py            # Unit test cho stack ngoài Android: secret, domain_rules, run-task.py
+│   ├── test_stacks.py            # Unit test cho stack ngoài Android: secret, domain_rules, run-task.py
+│   ├── test_no_agent.py          # Unit test cho pre-tool-guard.py --check, pre-commit hook và các target Cursor / Codex
+│   ├── test_guard_fixes.py       # Báo nhầm và lỗ hổng của guard, payload bất thường, bộ merge settings
+│   ├── test_install_fixes.py     # Giới hạn --git-hook của trình cài, đường dẫn global, bộ khởi tạo worktree
+│   └── test_script_fixes.py      # Device lock, ngắt giữa chừng, resume, che dữ liệu nhạy cảm (suite-runner), run-task, context, validate-flow
 ├── hooks/
-│   ├── hooks.json                # Cấu hình PreToolUse hook cho Antigravity / Gemini CLI
+│   ├── hooks.json                # Cấu hình PreToolUse hook cho Antigravity
 │   ├── claude-settings.snippet.json  # Cùng hook + deny-list theo schema settings.json của Claude Code
 │   └── scripts/
-│       └── pre-tool-guard.py     # Chốt chặn cơ học <20ms (Domain purity, Maestro YAML, CLI & Multi-device safety)
+│       └── pre-tool-guard.py     # Chốt chặn cơ học, dưới 0.1 s (Domain purity, Maestro YAML, CLI & Multi-device safety); --check chạy các luật về file mà không cần agent
 ├── templates/
 │   └── project.example.json      # Mẫu khởi đầu cho .agentic/project.json
 ├── rules/

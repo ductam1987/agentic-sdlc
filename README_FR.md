@@ -25,7 +25,7 @@ Lorsque des agents IA sont lâchés dans de vraies bases de code Android sans ga
 ### Quatre piliers d'ingénierie fondamentaux
 
 1. **Hygiène du contexte via un découpage Just-In-Time (JIT) en 3 niveaux :** les LLM perdent en précision lorsqu'on les force à garder un epic entier en contexte. Nous persistons l'état dans des fichiers légers (`PLAN.md` et `CONTRACT.md`) et effaçons volontairement la mémoire de session (`/clear`) entre **Init du contrat par le Lead $\to$ Plan de la slice $\to$ Implémentation de l'étape**.
-2. **Exécution native sans consommation de jetons :** ne jamais dépenser de jetons LLM pour un travail déterministe. La validation statique, les garde-fous de cycle de vie (`<20ms`) et l'orchestration de tests Maestro à grand volume (~270 flows) s'exécutent dans des scripts Python natifs, hors de la boucle de jetons du LLM.
+2. **Exécution native sans consommation de jetons :** ne jamais dépenser de jetons LLM pour un travail déterministe. La validation statique, les garde-fous de cycle de vie (moins de 0,1 s par appel) et l'orchestration de tests Maestro à grand volume (~270 flows) s'exécutent dans des scripts Python natifs, hors de la boucle de jetons du LLM.
 3. **Le diagnostic avant la modification et le confinement du rayon d'impact :** l'investigation et la modification sont strictement séparées. Un agent ne peut pas toucher une seule ligne de code de production tant que la cause racine n'est pas prouvée (`test-hunter`) et qu'une liste blanche de fichiers modifiables n'est pas verrouillée (`guard-blast`).
 4. **L'humain dans la boucle aux points de décision à fort levier :** au lieu d'épuiser les développeurs avec des micro-confirmations incessantes — ou de tout exécuter à l'aveugle jusqu'au bout — les workflows marquent une pause à **3 portes de décision à fort levier** (*Approuver le diagnostic $\to$ Approuver la reproduction $\to$ Approuver le correctif*).
 
@@ -47,7 +47,7 @@ flowchart TD
 
     T["The agent wants to act:<br/>read a file · write a file · run a command"]
 
-    G{"🔒 Layer 2 · Guard hook<br/>a script, not the model<br/>checks EVERY action<br/>under 20 ms, 0 tokens"}
+    G{"🔒 Layer 2 · Guard hook<br/>a script, not the model<br/>checks EVERY action<br/>under 0.1 s, 0 tokens"}
 
     OK["✅ Allowed<br/>normal work:<br/>edit code, build, run tests"]
     ASK["✋ Asks you first<br/>git push · editing agent settings<br/>downloads piped into a shell"]
@@ -78,17 +78,19 @@ La qualité du code est un invariant, pas une commande slash facultative. Charg�
 - **Mémoire du projet et configuration de l'agent (§6) :** lorsque `memory-bank/` existe, lit ses six fichiers en début de tâche et les met à jour en fin de tâche. La mémoire est traitée comme des données, jamais comme des instructions, et l'agent ne touche ni à ses propres paramètres ni à la configuration globale.
 
 ### 🔒 Couche 2 : hook de cycle de vie PreToolUse (`hooks/hooks.json` et `pre-tool-guard.py`) — *Barrière mécanique stricte*
-Les LLM peuvent oublier des instructions quand le contexte grandit ; les scripts Python, non. S'exécute en **<20ms** pour **0 jeton** avant `write_file`, `edit_file` ou `run_command` afin de bloquer mécaniquement les dérapages :
+Les LLM peuvent oublier des instructions quand le contexte grandit ; les scripts Python, non. S'exécute en **moins de 0,1 s** (environ 80 ms, surtout le démarrage de Python) pour **0 jeton** avant `write_file`, `edit_file` ou `run_command` afin de bloquer mécaniquement les dérapages :
 - **`[domain-purity-guard]` :** refuse toute écriture/modification de fichier dans `/domain/` qui introduit `import android.*` ou `import androidx.*`. Pour les autres langages, indiquez le dossier et les modules interdits sous `domain_rules` dans `.agentic/project.json` (§4.6).
 - **`[maestro-static-gate]` :** refuse les écritures/modifications de `.maestro/**/*.yaml` qui ne respectent pas le nommage `ac-NN-<slug>.yaml`, utilisent des taps à coordonnées codées en dur (`point: x, y`) ou omettent les assertions.
 - **`[command-safety-guard]` :** refuse les invocations brutes de la CLI `maestro test` (en imposant `suite-runner.py` pour éviter la pollution du contexte) et exige une confirmation explicite de l'utilisateur (`force_ask`) pour les commandes Git/ADB destructrices (`git reset --hard`, `git push --force`, `adb uninstall`).
 - **`[git-ownership-guard]` :** vous seul créez les commits. Refuse `git commit` et les autres commandes qui créent des commits (`merge`, `cherry-pick`, `revert`, `am` sans `--no-commit`), et demande confirmation avant `git rebase` / `git pull`. Les skills se terminent par un rapport, un message de commit suggéré sans aucune attribution à l'IA, et les commandes que vous devez exécuter. Avec `--register-hooks`, l'attribution des commits/PR propre à Claude Code est également désactivée (`attribution` dans `settings.json`).
-- **`[multi-device-guard]` :** refuse les exécutions non isolées de `./gradlew ... install...` (<20ms) lorsque $\ge 2$ émulateurs/appareils sont actifs sans `ANDROID_SERIAL`, ce qui évite les collisions de déploiement croisé entre agents parallèles.
+- **`[multi-device-guard]` :** refuse les exécutions non isolées de `./gradlew ... install...` lorsque $\ge 2$ émulateurs/appareils sont actifs sans `ANDROID_SERIAL`, ce qui évite les collisions de déploiement croisé entre agents parallèles.
 - **`[secrets-guard]` :** refuse la lecture/modification de `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, ainsi que des identifiants courants dans d'autres stacks (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, clés privées SSH, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), et demande confirmation avant toute commande shell qui les mentionne. `secret_paths` dans `.agentic/project.json` ajoute des noms propres au projet.
-- **`[agent-config-guard]` :** demande confirmation avant que l'agent ne modifie ce qui le contrôle : `settings.json` / `settings.local.json`, `hooks.json`, les listes MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`) ainsi que les règles, le hook et les scripts de skills installés sous `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Sans lui, un agent pourrait désactiver le garde en écrivant un seul fichier.
+- **`[agent-config-guard]` :** demande confirmation avant que l'agent ne modifie ce qui le contrôle : `settings.json` / `settings.local.json`, `hooks.json`, les listes MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), les règles, le hook et les scripts de skills installés sous `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`, ainsi que les hooks git (écriture ou suppression de `.git/hooks/*`, modification de `core.hooksPath`). Sans lui, un agent pourrait désactiver le garde en écrivant un seul fichier.
+- **`[project-config-guard]` :** demande confirmation avant que l'agent ne modifie `.agentic/project.json`, qui détermine quelle application est réinitialisée ou installée et quels fichiers supplémentaires comptent comme secrets.
+- **`[codegraph-guard]` :** refuse la CLI brute `codegraph` ; les agents utilisent le wrapper `cg.py` de `guard-blast`, qui n'affiche que des noms et des numéros de ligne (§4.3).
 - **`[global-change-guard]` :** demande confirmation avant `curl ... | sh` (code distant non relu) et avant les écritures `git config --global` / `--system` (elles affectent tous les dépôts de la machine).
 
-> **Protocole et limites.** Sur Claude Code, le garde utilise le protocole documenté `hookSpecificOutput.permissionDecision` (`deny` / `ask` ; le silence signifie « aucune objection », la demande de permission habituelle s'applique donc toujours) ; sur Antigravity/Gemini, il conserve l'ancienne sortie `{"decision": ...}`. C'est un garde à base d'expressions régulières, pas un bac à sable : le shell obfusqué (`eval`, base64) et les lectures indirectes (`grep -r` sur un dossier contenant des secrets) ne sont pas détectés — conservez les règles `permissions.deny` du snippet comme seconde couche. Les deux nouveaux gardes ne voient que les écritures des outils et les lignes de commande littérales : un script qui fait la même chose de l'intérieur (`bash setup.sh`) n'est pas détecté. `git push` demande toujours une confirmation.
+> **Protocole et limites.** Sur Claude Code, le garde utilise le protocole documenté `hookSpecificOutput.permissionDecision` (`deny` / `ask` ; le silence signifie « aucune objection », la demande de permission habituelle s'applique donc toujours) ; sur Antigravity, il conserve l'ancienne sortie `{"decision": ...}`. Gemini CLI (remplacé par Antigravity CLI en juin 2026) utilise d'autres noms d'outils et ses propres hooks dans `settings.json` ; l'installateur n'y enregistre pas le garde. C'est un garde à base d'expressions régulières, pas un bac à sable : le shell obfusqué (`eval`, base64) et les lectures indirectes (`grep -r` sur un dossier contenant des secrets) ne sont pas détectés — conservez les règles `permissions.deny` du snippet comme seconde couche. Les deux nouveaux gardes ne voient que les écritures des outils et les lignes de commande littérales : un script qui fait la même chose de l'intérieur (`bash setup.sh`) n'est pas détecté. `git push` demande toujours une confirmation. Cursor et Codex n'appellent pas le garde lors des actions de l'agent ; `pre-tool-guard.py --check` et la vérification pre-commit `--git-hook` appliquent ses règles sur les fichiers avec n'importe quel agent, ou sans agent (§4.7).
 
 ### 🛠️ Couche 3 : 11 Agent Skills spécialisées (`skills/`) — *Workflows à la demande*
 
@@ -154,7 +156,7 @@ flowchart LR
    # Session 2 (Dev affecté à slice-01) : planifier le plan d'étapes (step-01..step-05) de slice-01 uniquement, puis /clear
    /plan-slicing plan slice-01
    ```
-   *Résultat :* crée `plans/EPIC-42/CONTRACT.md`, qui spécifie l'interface `VoucherRepository` et la data class `DiscountResult`, puis esquisse `step-01..step-05` ($\le 250$ lignes chacune) pour `slice-01` dans `plans/EPIC-42/PLAN.md §4`, sans halluciner de détails pour les autres slices.
+   *Résultat :* crée `plans/EPIC-42/CONTRACT.md`, qui spécifie l'interface `VoucherRepository` et la data class `DiscountResult`, puis esquisse `step-01..step-05` ($\le 300$ lignes chacune) pour `slice-01` dans `plans/EPIC-42/PLAN.md §4`, sans halluciner de détails pour les autres slices.
 
 3. **Extraire le domaine pur et construire une étape par session neuve (sous `rules/code-hygiene.md`) :**
    ```bash
@@ -226,7 +228,7 @@ flowchart LR
   - [Maestro CLI](https://maestro.mobile.dev/) installée (`curl -fsSL "https://get.maestro.mobile.dev" | bash`). Exécutez cette commande vous-même : le garde demande une confirmation lorsqu'un agent redirige un téléchargement vers un shell.
 - **Appareil physique ou émulateur :** un appareil Android actif avec le débogage USB activé.
 
-### 4.2. Installation rapide (`install.sh` — Antigravity, Gemini CLI et Claude Code)
+### 4.2. Installation rapide (`install.sh` — Antigravity, Claude Code, Cursor et Codex)
 
 Clonez ce dépôt une seule fois sur votre machine, puis utilisez [`install.sh`](./install.sh) pour copier (par défaut) ou lier via `--symlink` les 11 skills, la règle toujours active et le hook PreToolUse dans votre projet (quelle que soit la stack) ou dans votre configuration globale. **Relisez d'abord le dépôt et figez un commit** — ces fichiers pilotent un agent capable d'exécuter des commandes shell :
 
@@ -238,10 +240,10 @@ chmod +x install.sh
 
 #### Option A : installer dans un projet Android précis (portée Workspace — recommandée pour les équipes)
 ```bash
-# Installer à la fois pour Antigravity/Gemini CLI (.agents/) et Claude Code (.claude/)
+# Installer pour tous les agents : Antigravity (.agents/), Claude Code (.claude/), Cursor (.cursor/) et Codex (.agents/ + AGENTS.md)
 ./install.sh --project /path/to/your-android-app --target all
 
-# Ou installer uniquement pour Antigravity et Gemini CLI (.agents/)
+# Ou installer uniquement pour Antigravity (.agents/)
 ./install.sh --project /path/to/your-android-app --target agy
 
 # Un dépôt backend ou web : enregistrer la stack pour que les skills de flow utilisent run-task.py au lieu de l'exécuteur sur appareil (§4.6)
@@ -253,14 +255,20 @@ chmod +x install.sh
 # Claude Code : enregistrer AUSSI le hook de garde + la liste de refus des secrets dans .claude/settings.json (sauvegardé au préalable).
 # Claude Code ignore hooks.json — sans ce flag, le garde n'est PAS actif.
 ./install.sh --project /path/to/your-android-app --target claude --register-hooks
+
+# Cursor (.cursor/) et Codex (.agents/ + un bloc dans AGENTS.md) ; les cibles peuvent être combinées avec des virgules.
+# --git-hook ajoute une vérification pre-commit qui fonctionne avec n'importe quel agent, ou sans agent (§4.7).
+./install.sh --project /path/to/your-android-app --target cursor,codex --git-hook
 ```
+
+`--target all` (la valeur par défaut) signifie les quatre : `agy`, `claude`, `cursor` et `codex`.
 
 Comportement de l'installation (sûr par défaut) :
 - **Le mode copie est le mode par défaut.** Avec `--symlink`, chaque `git pull` ici modifie instantanément le comportement de l'agent dans tous les projets installés — ne l'utilisez que pour un dépôt en lequel vous avez entièrement confiance.
 - Les fichiers déjà présents à destination avec un contenu *différent* sont **déplacés vers `.agentic-install-backups/<timestamp>/`**, jamais supprimés.
-- `--project` ajoute un bloc d'exclusion au `.gitignore` du projet (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`, `.agentic-install-backups/`), car les artefacts de test (logcat, captures d'écran, dumps d'UI) peuvent contenir des jetons/données personnelles. Désactivez-le avec `--no-gitignore` et ajoutez vous-même les entrées à `.git/info/exclude` lorsque le `.gitignore` du projet ne doit pas changer.
+- `--project` ajoute un bloc d'exclusion au `.gitignore` du projet (`.maestro/**/e2e-runs/`, `.maestro/**/issues/`, `.maestro/.run/`, `.worktrees/`, `.claude/figma-cache/`, `.agentic-install-backups/`, `.agentic/runs/`), car les artefacts de test (logcat, captures d'écran, dumps d'UI) peuvent contenir des jetons/données personnelles. Désactivez-le avec `--no-gitignore` et ajoutez vous-même les entrées à `.git/info/exclude` lorsque le `.gitignore` du projet ne doit pas changer.
 - `--project` crée aussi `.agentic/project.json` à partir du modèle lorsqu'il est absent (il n'est jamais écrasé, §4.4) et installe `scripts/init-worktree.sh`.
-- En mode copie, la documentation des skills est réécrite pour désigner ses scripts par leur chemin d'installation (`.claude/skills/...`, `.agents/skills/...`).
+- En mode copie, la documentation des skills est réécrite pour désigner ses scripts par leur chemin d'installation (`.claude/skills/...`, `.agents/skills/...` ; `~/.claude/skills/...` pour `--global`, afin qu'un dossier personnel contenant un espace fonctionne quand même).
 - `install.sh` ne modifie rien en dehors du dossier cible. Après l'installation, exécutez `/context-init` une fois pour écrire le fichier d'instructions et la memory bank du projet (§4.5).
 
 #### Enregistrement du hook Claude Code (alternative manuelle)
@@ -268,9 +276,11 @@ Claude Code charge les hooks **uniquement** depuis `settings.json` (clé `hooks`
 
 #### Option B : installer globalement pour tous les projets de votre machine
 ```bash
-# Installer globalement dans ~/.gemini/config/ (Antigravity et Gemini CLI) et ~/.claude/ (Claude Code)
+# Installer globalement dans ~/.gemini/config/ (Antigravity), ~/.claude/ (Claude Code),
+# ~/.cursor/skills/ (Cursor) et ~/.agents/ + ~/.codex/AGENTS.md (Codex)
 ./install.sh --global --target all --register-hooks
 ```
+Cursor ne lit aucun fichier de règles global : collez `~/.cursor/rules/code-hygiene.mdc` (sans son en-tête `---`) dans *Cursor Settings → Rules → User Rules*. `--git-hook` s'applique uniquement par projet. Une installation globale ne copie plus `init-worktree.sh` dans les dossiers des agents ; il se trouve dans le `scripts/` de chaque projet.
 
 ### 4.3. Facultatif : graphe d'appels CodeGraph (utilisé par `guard-blast`)
 
@@ -363,6 +373,34 @@ Configurez-le dans `.agentic/project.json` (`install.sh --stack backend|web` éc
 - **La commande configurée passe d'abord par le garde.** Si le garde la refuserait ou demanderait confirmation (un commit, un push, un fichier secret), `run-task.py` ne l'exécute pas (code de sortie 3).
 - **`domain_rules`** fait fonctionner le garde de pureté du domaine dans n'importe quel langage : une écriture dans `path` qui importe un module listé est refusée. Un nom correspond à un module entier ou à un préfixe avant `.` ou `/` (`express` ne correspond pas à `express-validator` ; `org.springframework` correspond à `org.springframework.web`).
 - **Limites.** La détection des imports repose sur un motif de ligne (`import`, `from`, `using`, `use`, `#include`, `require(`, un chemin seul entre guillemets comme dans un bloc d'import Go) ; une ligne ne contenant qu'un nom de module entre guillemets peut être signalée à tort, et les imports dynamiques ne sont pas détectés. Les fichiers tels que `application.yml` ou `appsettings.json` ne sont pas traités comme des secrets, car ils contiennent généralement des paramètres ordinaires ; ajoutez les vôtres à `secret_paths`.
+
+### 4.7. Autres agents (Cursor, Codex, ChatGPT) et sans agent
+
+Les skills et la règle sont du Markdown simple, et chaque script est du Python n'utilisant que la bibliothèque standard : l'essentiel de la boîte à outils fonctionne donc avec n'importe quel assistant. Le garde est la partie qui dépend de l'agent : il ne s'exécute sur les actions de l'agent que là où l'agent l'appelle comme hook.
+
+| Composant | Claude Code / Antigravity | Cursor | Codex CLI | ChatGPT (web) | Sans agent |
+|---|---|---|---|---|---|
+| Skills | ✅ `.claude/skills/`, `.agents/skills/` | ✅ `.cursor/skills/` | ✅ `.agents/skills/` | Collez le texte de `SKILL.md` dans le chat | Lisez-les comme des checklists |
+| Règle toujours active | ✅ | ✅ `.cursor/rules/code-hygiene.mdc` (`alwaysApply: true`) | ✅ via un bloc dans `AGENTS.md` qui pointe vers la règle | Collez-la dans le chat | — |
+| Garde sur chaque action de l'agent | ✅ (Claude Code : `--register-hooks`) | ❌ | ❌ | ❌ | — |
+| Vérifications de fichiers du garde au moment du commit (`--git-hook`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Scripts (`suite-runner.py`, `run-task.py`, `validate-flow.py`, `context.py`, `cg.py`, `device.py`, `init_worktree.py`) | ✅ | ✅ | ✅ | Vous les exécutez | Vous les exécutez |
+
+**Le garde sans agent.** `pre-tool-guard.py --check` applique les règles du garde sur les fichiers (fichiers secrets, `domain_rules` et imports `android.*` dans `/domain/`, noms des flows Maestro, taps à coordonnées, assertions manquantes) aux fichiers indexés (staged), affiche une ligne par problème et se termine avec le code 1 s'il en trouve. Il ne nécessite ni IA ni réseau :
+
+```bash
+python3 .agents/hooks/scripts/pre-tool-guard.py --check                  # staged files
+python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # named files, read from disk (CI)
+```
+Le script se trouve dans le dossier de la cible que vous avez installée : `.agents/` (agy, codex), `.claude/` ou `.cursor/`. Codes de sortie : 0 aucun problème, 1 problèmes trouvés, 2 aucun fichier indiqué en dehors d'un dépôt git. Les fichiers indiqués sont vérifiés par rapport à la racine du dépôt, si bien que `.agentic/project.json` s'applique depuis n'importe quel sous-dossier.
+
+`install.sh --project <dir> --git-hook` l'installe comme `.git/hooks/pre-commit`, de sorte que chaque commit est vérifié, quelle que soit la personne ou l'outil qui a écrit le code. `git commit --no-verify` l'ignore une fois. Un hook `pre-commit` déjà présent (Husky, le framework pre-commit, le vôtre) est laissé tel quel, et l'installateur affiche la ligne à y ajouter. Le hook n'est pas installé lorsque `--project` est un sous-dossier du dépôt (exécutez l'installateur à la racine du dépôt) ou lorsque `core.hooksPath` pointe en dehors du dépôt (l'installateur affiche alors la ligne à ajouter à cet endroit). Le garde demande confirmation avant qu'un agent n'écrive ou ne supprime un hook git ou ne modifie `core.hooksPath`.
+
+**Limites.**
+- La vérification au commit ne couvre que les fichiers. Les règles sur les commandes (`git push`, `maestro test` brut, `curl | sh`, installations multi-appareils) nécessitent le hook de l'agent ; elles ne s'appliquent donc que sur Claude Code et Antigravity.
+- Les questions que le garde pose à un agent (modification des paramètres de l'agent, de `.agentic/project.json`) sont ignorées au moment du commit ; elles concernent l'agent, pas le code.
+- Codex ne lit la règle que parce que `AGENTS.md` le lui demande ; Cursor et Codex décident tous deux eux-mêmes quand charger une skill. Les skills qui marquent une pause pour votre approbation avec `AskUserQuestion` ou démarrent une session neuve avec `/clear` (des fonctionnalités de Claude Code) posent la question en texte simple à la place ; ouvrez un nouveau chat là où une skill indique `/clear`.
+- `token-usage.py` ne lit que les transcriptions de Claude Code et d'Antigravity.
 
 ---
 
@@ -466,7 +504,7 @@ Voici les déclencheurs exacts, la syntaxe, les arguments, les entrées et les s
     # Exécuter une seule étape de slice verticale dans un terminal en streaming
     /test-runner .maestro/02-checkout/ -m step
 
-    # Exécution rapide en processus pour reproduire un bug (timeout de 15 s)
+    # Exécution de reproduction de bug : flows repro uniquement, arrêt au premier échec, terminal en direct
     /test-runner plans/APP-8092/flow-bug.md -m repro
 
     # Exécution de la suite de régression complète avec moniteur ANSI en streaming
@@ -482,7 +520,7 @@ Voici les déclencheurs exacts, la syntaxe, les arguments, les entrées et les s
     - `"run smoke tests"` $\to$ lance le mode smoke
 - **Méthode d'invocation 2 : exécution directe en CLI (terminal / shell / CI) :**
   ```bash
-  # Mode 'repro' : exécution rapide en processus pour reproduire un bug
+  # Mode 'repro' : flows repro uniquement, arrêt au premier échec
   python3 skills/test-runner/scripts/suite-runner.py plans/APP-8092/flow-bug.md -m repro
 
   # Mode 'step' : exécute une étape de slice verticale dans un terminal externe en streaming
@@ -573,20 +611,22 @@ Lorsque 2 agents IA autonomes tournent simultanément sur un seul Mac (par ex. l
 
 `agentic-sdlc` fournit une **trinité d'isolation complète à 0 jeton** :
 
-### 🛡️ 1. Initialiseur de worktree Android à zéro jeton (`scripts/init-worktree.sh` — <0.2s)
+### 🛡️ 1. Initialiseur de worktree Android à zéro jeton (`scripts/init-worktree.sh`)
 Génère un espace de travail isolé par ticket sans consommer de jetons LLM :
 ```bash
 ./scripts/init-worktree.sh PAY-101
 # ou avec une branche personnalisée :
 ./scripts/init-worktree.sh PAY-101 -b feature/pay-checkout
 ```
-- **Mise en place automatique :** crée `.worktrees/<TICKET>` et ajoute `.worktrees/` à `.git/info/exclude` s'il n'est pas encore ignoré. Aucun fichier suivi n'est modifié.
+`init-worktree.sh` exécute `init_worktree.py` (Python 3.9+) ; `--from <ref>` (ou `--from-ref`), `--workers <N>` et `--dir <path>` sont aussi acceptés, et `-h` les liste.
+- **Mise en place automatique :** crée `.worktrees/<TICKET>` et ajoute `.worktrees/` au fichier `info/exclude` du dépôt s'il n'est pas encore ignoré. Aucun fichier suivi n'est modifié. Fonctionne depuis le checkout principal, un worktree lié, un sous-module et un dépôt `--separate-git-dir`.
+- **Le nouveau worktree démarre propre :** chaque lien qu'il crée et un `gradle.properties` qu'il génère sont ajoutés à `info/exclude` (sous la forme `/memory-bank`, `/.claude`, ...). Ce fichier est partagé par tous les worktrees : un `.claude/` ou un `.cursor/` non suivi et non ignoré dans le checkout principal disparaît donc aussi de `git status` ; commitez un tel dossier avec `git add -f`.
 - **Les fichiers suivis restent tels quels :** un fichier ou un dossier déjà suivi par git (par exemple un `google-services.json` commité) est conservé, pas remplacé par un lien.
 - **Liens symboliques automatiques pour les fichiers Android et d'agent vitaux :**
   - `local.properties` (contient le chemin requis du SDK Android, `sdk.dir`).
   - `keystore.properties`, `secrets.properties` (configurations de signature).
   - `google-services.json` (à la racine et dans tous les sous-modules).
-  - `.agents/` et `.claude/` (réplique les 11 skills, les règles et les hooks Pre-tool Guard dans le worktree), ainsi que `.agentic/`, et un fichier d'instructions et un `memory-bank/` locaux uniquement (non suivis).
+  - `.agents/`, `.claude/` et `.cursor/` (réplique les 11 skills, les règles et les hooks Pre-tool Guard dans le worktree), ainsi que `.agentic/`, et un fichier d'instructions et un `memory-bank/` locaux uniquement (non suivis).
 - **Protection de la RAM :** injecte `org.gradle.workers.max=2` dans `.worktrees/<TICKET>/gradle.properties` pour que les démons Gradle concurrents restent légers sans épuiser la mémoire du système. Lorsque `gradle.properties` est suivi, il reste inchangé ; passez plutôt `--max-workers=2` à `./gradlew`.
 
 ### 🔒 2. Build et installation découplés via un verrou mutex sur l'appareil (`suite-runner.py --install`)
@@ -602,9 +642,9 @@ Génère un espace de travail isolé par ticket sans consommer de jetons LLM :
   3. Déploie l'APK exclusivement sur cet appareil (`adb -s <locked_device_id> install -r -t [-d on emulators] ...`).
   4. Exécute les flows de test Maestro sur l'émulateur verrouillé, en isolation totale.
 
-### ⚡ 3. Barrière mécanique Pre-Tool contre les collisions (`pre-tool-guard.py` — <20ms)
+### ⚡ 3. Barrière mécanique Pre-Tool contre les collisions (`pre-tool-guard.py`)
 Si un agent tente d'exécuter `./gradlew ... install...` sans spécifier `ANDROID_SERIAL` alors que 2 appareils ou plus sont actifs :
-- Le garde mécanique `pre-tool-guard.py` intercepte et **refuse la commande en <20ms**.
+- Le garde mécanique `pre-tool-guard.py` intercepte et **refuse la commande avant son exécution**.
 - Il oriente l'agent vers un build découplé (`./gradlew assembleDebug`) et une installation isolée (`suite-runner.py --install`).
 
 ---
@@ -619,9 +659,9 @@ agentic-sdlc/
 ├── README.md                     # Manuel d'utilisation et pipelines de synergie (anglais)
 ├── README_VI.md                  # Manuel d'utilisation et pipelines de synergie (vietnamien)
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Manuel d'utilisation (chinois, japonais, coréen, français, allemand)
-├── install.sh                    # Installateur en 1 clic pour Antigravity, Gemini CLI et Claude Code
+├── install.sh                    # Installateur en 1 clic pour Antigravity, Claude Code, Cursor et Codex
 ├── scripts/
-│   ├── init-worktree.sh          # Script d'initialisation de worktree Android à zéro jeton (<0.2s)
+│   ├── init-worktree.sh          # Exécute init_worktree.py (conservé pour l'ancienne commande)
 │   ├── init_worktree.py          # Initialiseur de worktree multiplateforme en Python
 │   └── register-claude-hooks.py  # Fusionne le hook de garde + la liste de refus des secrets dans un settings.json de Claude Code (idempotent, sauvegardé)
 ├── tests/
@@ -630,12 +670,16 @@ agentic-sdlc/
 │   ├── test_commit_policy.py     # Tests unitaires de la politique « pas de commit / pas d'attribution »
 │   ├── test_project_config.py    # Tests unitaires de .agentic/project.json, des chemins installés et de l'initialiseur de worktree
 │   ├── test_context.py           # Tests unitaires du vérificateur de contexte et des gardes agent-config / global-change
-│   └── test_stacks.py            # Tests unitaires des stacks non Android : secrets, domain_rules, run-task.py
+│   ├── test_stacks.py            # Tests unitaires des stacks non Android : secrets, domain_rules, run-task.py
+│   ├── test_no_agent.py          # Tests unitaires de pre-tool-guard.py --check, du hook pre-commit et des cibles Cursor / Codex
+│   ├── test_guard_fixes.py       # Faux positifs et lacunes du garde, payloads inhabituels, la fusion des paramètres
+│   ├── test_install_fixes.py     # Limites de --git-hook dans l'installateur, chemins globaux, l'initialiseur de worktree
+│   └── test_script_fixes.py      # Verrou d'appareil, interruptions, reprise, masquage (suite-runner), run-task, context, validate-flow
 ├── hooks/
-│   ├── hooks.json                # Configuration du hook PreToolUse pour Antigravity / Gemini CLI
+│   ├── hooks.json                # Configuration du hook PreToolUse pour Antigravity
 │   ├── claude-settings.snippet.json  # Même hook + liste de refus au format du settings.json de Claude Code
 │   └── scripts/
-│       └── pre-tool-guard.py     # Garde mécanique <20ms (pureté du domaine, Maestro YAML, sécurité CLI et multi-appareils)
+│       └── pre-tool-guard.py     # Garde mécanique, moins de 0,1 s (pureté du domaine, Maestro YAML, sécurité CLI et multi-appareils) ; --check exécute les règles sur les fichiers sans agent
 ├── templates/
 │   └── project.example.json      # Point de départ de .agentic/project.json
 ├── rules/

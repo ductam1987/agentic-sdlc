@@ -25,7 +25,7 @@
 ### 4 つのエンジニアリングの柱
 
 1. **3 段階 Just-In-Time（JIT）スライシングによるコンテキスト衛生:** LLM はエピック全体をコンテキストに保持させられると精度が落ちます。そこで状態を軽量なファイル（`PLAN.md` と `CONTRACT.md`）に永続化し、**リードによる Contract 初期化 $\to$ スライスのアウトライン作成 $\to$ ステップ実装** の各段階の間で、意図的にセッションメモリを消去（`/clear`）します。
-2. **トークンを浪費しないネイティブ実行:** 決定論的な作業に LLM トークンを使ってはいけません。静的検証、ライフサイクルのガードレール（`<20ms`）、大量の Maestro テストのオーケストレーション（約 270 フロー）は、LLM のトークンループの外でネイティブの Python スクリプトとして実行します。
+2. **トークンを浪費しないネイティブ実行:** 決定論的な作業に LLM トークンを使ってはいけません。静的検証、ライフサイクルのガードレール（1 回の呼び出しあたり 0.1 秒未満）、大量の Maestro テストのオーケストレーション（約 270 フロー）は、LLM のトークンループの外でネイティブの Python スクリプトとして実行します。
 3. **変更の前に診断を、そして影響範囲の封じ込め:** 調査と変更は厳格に分離されています。根本原因が証明され（`test-hunter`）、編集可能ファイルの許可リストが固定される（`guard-blast`）までは、エージェントは本番コードを 1 行も変更できません。
 4. **効果の大きいゲートでの Human-in-the-Loop:** 細かな確認を絶えず求めて開発者を疲弊させることも、最後まで盲目的に走り続けることもせず、ワークフローは **効果の大きい 3 つの判断ゲート**（*診断の承認 $\to$ 再現の承認 $\to$ 修正の承認*）で一時停止します。
 
@@ -47,7 +47,7 @@ flowchart TD
 
     T["The agent wants to act:<br/>read a file · write a file · run a command"]
 
-    G{"🔒 Layer 2 · Guard hook<br/>a script, not the model<br/>checks EVERY action<br/>under 20 ms, 0 tokens"}
+    G{"🔒 Layer 2 · Guard hook<br/>a script, not the model<br/>checks EVERY action<br/>under 0.1 s, 0 tokens"}
 
     OK["✅ Allowed<br/>normal work:<br/>edit code, build, run tests"]
     ASK["✋ Asks you first<br/>git push · editing agent settings<br/>downloads piped into a shell"]
@@ -78,17 +78,19 @@ flowchart TD
 - **プロジェクトメモリとエージェント設定（§6）:** `memory-bank/` が存在する場合、タスク開始時に 6 つのファイルを読み込み、タスク終了時に更新します。メモリは指示ではなくデータとして扱われ、エージェントは自分自身の設定やグローバル設定には手を触れません。
 
 ### 🔒 第 2 層: PreToolUse ライフサイクルフック（`hooks/hooks.json` と `pre-tool-guard.py`）— *ハードな機械的ゲート*
-LLM はコンテキストが大きくなると指示を忘れることがありますが、Python スクリプトは忘れません。`write_file`、`edit_file`、`run_command` の前に **<20ms**、**トークンコスト 0** で実行され、うっかりミスを機械的にブロックします。
+LLM はコンテキストが大きくなると指示を忘れることがありますが、Python スクリプトは忘れません。`write_file`、`edit_file`、`run_command` の前に **0.1 秒未満**（約 80 ms。その大半は Python の起動時間）、**トークンコスト 0** で実行され、うっかりミスを機械的にブロックします。
 - **`[domain-purity-guard]`:** `/domain/` 内で `import android.*` または `import androidx.*` を持ち込むファイルの書き込み・編集を拒否します。他の言語の場合は、`.agentic/project.json` の `domain_rules` にフォルダと禁止モジュールを列挙します（§4.6）。
 - **`[maestro-static-gate]`:** `ac-NN-<slug>.yaml` の命名規則に違反する、座標のハードコードによるタップ（`point: x, y`）を使う、またはアサーションを省略する `.maestro/**/*.yaml` の書き込み・編集を拒否します。
 - **`[command-safety-guard]`:** `maestro test` CLI の直接実行を拒否し（コンテキストの浪費を防ぐため `suite-runner.py` の使用を強制）、破壊的な Git/ADB コマンド（`git reset --hard`、`git push --force`、`adb uninstall`）ではユーザーの明示的な確認（`force_ask`）を求めます。
 - **`[git-ownership-guard]`:** コミットを作成するのはあなただけです。`git commit` やその他のコミットを作成するコマンド（`--no-commit` なしの `merge`、`cherry-pick`、`revert`、`am`）を拒否し、`git rebase` / `git pull` の前に確認を求めます。スキルは最後に、レポート、AI の帰属表示を含まないコミットメッセージの提案、そしてあなたが実行するコマンドを提示して終わります。`--register-hooks` を指定すると、Claude Code 自身のコミット/PR の帰属表示も無効になります（`settings.json` の `attribution`）。
-- **`[multi-device-guard]`:** `ANDROID_SERIAL` を指定せずに $\ge 2$ 台のエミュレータ/デバイスが稼働している状態での、分離されていない `./gradlew ... install...` の実行を拒否し（<20ms）、並列エージェント間でのデプロイの衝突を防ぎます。
+- **`[multi-device-guard]`:** `ANDROID_SERIAL` を指定せずに $\ge 2$ 台のエミュレータ/デバイスが稼働している状態での、分離されていない `./gradlew ... install...` の実行を拒否し、並列エージェント間でのデプロイの衝突を防ぎます。
 - **`[secrets-guard]`:** `keystore.properties`、`secrets.properties`、`local.properties`、`google-services.json`、`*.jks`、`*.keystore`、`.env*` に加え、他のスタックで一般的な認証情報（`.npmrc`、`.netrc`、`.pypirc`、`*.tfvars`、`*.tfstate`、`kubeconfig`、SSH 秘密鍵、`GoogleService-Info.plist`、`*.p8`、`*.mobileprovision`）の読み取り・編集を拒否し、これらに言及するシェルコマンドの前には確認を求めます。`.agentic/project.json` の `secret_paths` でプロジェクト固有の名前を追加できます。
-- **`[agent-config-guard]`:** エージェントが自身を制御するものを編集する前に確認を求めます。対象は `settings.json` / `settings.local.json`、`hooks.json`、MCP リスト（`.mcp.json`、`.claude.json`、`.cursor/mcp.json`）、および `.claude/`、`.agents/`、`.gemini/`、`.cursor/`、`.codex/` 配下にインストールされたルール、フック、スキルのスクリプトです。これがなければ、エージェントはファイルを 1 つ書き込むだけでガードを無効化できてしまいます。
+- **`[agent-config-guard]`:** エージェントが自身を制御するものを編集する前に確認を求めます。対象は `settings.json` / `settings.local.json`、`hooks.json`、MCP リスト（`.mcp.json`、`.claude.json`、`.cursor/mcp.json`）、`.claude/`、`.agents/`、`.gemini/`、`.cursor/`、`.codex/` 配下にインストールされたルール、フック、スキルのスクリプト、そして git フック（`.git/hooks/*` の書き込みや削除、`core.hooksPath` の変更）です。これがなければ、エージェントはファイルを 1 つ書き込むだけでガードを無効化できてしまいます。
+- **`[project-config-guard]`:** エージェントが `.agentic/project.json` を編集する前に確認を求めます。このファイルは、どのアプリをリセットまたはインストールするか、どの追加ファイルを秘密情報として扱うかを決めます。
+- **`[codegraph-guard]`:** `codegraph` CLI の直接実行を拒否します。エージェントは `guard-blast` のラッパー `cg.py` を使い、これは名前と行番号だけを出力します（§4.3）。
 - **`[global-change-guard]`:** `curl ... | sh`（レビューされていないリモートコード）の前と、`git config --global` / `--system` による書き込み（マシン上のすべてのリポジトリに影響する）の前に確認を求めます。
 
-> **プロトコルと制限事項。** Claude Code では、ガードはドキュメント化された `hookSpecificOutput.permissionDecision` プロトコル（`deny` / `ask`。何も出力しない場合は異議なしとみなされ、通常のパーミッション確認がそのまま適用されます）を使用します。Antigravity/Gemini では従来の `{"decision": ...}` 形式の出力を維持します。これは正規表現ベースのガードであり、サンドボックスではありません。難読化されたシェル（`eval`、base64）や間接的な読み取り（秘密情報を含むフォルダに対する `grep -r`）は検出されないため、スニペットに含まれる `permissions.deny` ルールを第 2 の防御層として維持してください。新しい 2 つのガードが検査するのはツールによる書き込みとコマンドラインの文字列のみであり、同じことを内部で行うスクリプト（`bash setup.sh`）は検出されません。`git push` では常に確認が求められます。
+> **プロトコルと制限事項。** Claude Code では、ガードはドキュメント化された `hookSpecificOutput.permissionDecision` プロトコル（`deny` / `ask`。何も出力しない場合は異議なしとみなされ、通常のパーミッション確認がそのまま適用されます）を使用します。Antigravity では従来の `{"decision": ...}` 形式の出力を維持します。Gemini CLI（2026 年 6 月に Antigravity CLI に置き換えられました）は別のツール名と独自の `settings.json` フックを使うため、インストーラーはそこにガードを登録しません。これは正規表現ベースのガードであり、サンドボックスではありません。難読化されたシェル（`eval`、base64）や間接的な読み取り（秘密情報を含むフォルダに対する `grep -r`）は検出されないため、スニペットに含まれる `permissions.deny` ルールを第 2 の防御層として維持してください。新しい 2 つのガードが検査するのはツールによる書き込みとコマンドラインの文字列のみであり、同じことを内部で行うスクリプト（`bash setup.sh`）は検出されません。`git push` では常に確認が求められます。Cursor と Codex はエージェントの操作時にガードを呼び出しません。`pre-tool-guard.py --check` と `--git-hook` の pre-commit チェックは、どのエージェントでも、エージェントがなくても、ガードのファイルルールを適用します（§4.7）。
 
 ### 🛠️ 第 3 層: 11 個の専門エージェントスキル（`skills/`）— *オンデマンドのワークフロー*
 
@@ -154,7 +156,7 @@ flowchart LR
    # セッション 2（slice-01 担当の開発者）: slice-01 のみのステップアウトライン（step-01..step-05）を計画し、その後 /clear
    /plan-slicing plan slice-01
    ```
-   *結果:* インターフェース `VoucherRepository` とデータクラス `DiscountResult` を定義した `plans/EPIC-42/CONTRACT.md` を作成し、続いて他のスライスの詳細を捏造することなく、`slice-01` 用の `step-01..step-05`（各 $\le 250$ 行）を `plans/EPIC-42/PLAN.md §4` 内にアウトライン化します。
+   *結果:* インターフェース `VoucherRepository` とデータクラス `DiscountResult` を定義した `plans/EPIC-42/CONTRACT.md` を作成し、続いて他のスライスの詳細を捏造することなく、`slice-01` 用の `step-01..step-05`（各 $\le 300$ 行）を `plans/EPIC-42/PLAN.md §4` 内にアウトライン化します。
 
 3. **純粋なドメインを抽出し、新しいセッションごとに 1 ステップずつ構築する（`rules/code-hygiene.md` の下で）:**
    ```bash
@@ -226,7 +228,7 @@ flowchart LR
   - [Maestro CLI](https://maestro.mobile.dev/) のインストール（`curl -fsSL "https://get.maestro.mobile.dev" | bash`）。これはご自身で実行してください。エージェントがダウンロードをシェルにパイプしようとすると、ガードが確認を求めます。
 - **実機またはエミュレータ:** USB デバッグが有効になった、稼働中の Android デバイス。
 
-### 4.2. クイックインストール（`install.sh` — Antigravity、Gemini CLI、Claude Code）
+### 4.2. クイックインストール（`install.sh` — Antigravity、Claude Code、Cursor、Codex）
 
 このリポジトリをマシンに一度クローンし、[`install.sh`](./install.sh) を使って 11 個のスキルすべて、常時有効なルール、PreToolUse フックを、プロジェクト（スタックは問いません）またはグローバル設定にコピー（デフォルト）または `--symlink` でリンクします。**まずリポジトリをレビューし、コミットを固定してください。** これらのファイルは、シェルコマンドを実行できるエージェントの振る舞いを左右します。
 
@@ -238,10 +240,10 @@ chmod +x install.sh
 
 #### オプション A: 特定の Android プロジェクトにインストールする（ワークスペーススコープ — チームに推奨）
 ```bash
-# Antigravity/Gemini CLI（.agents/）と Claude Code（.claude/）の両方にインストール
+# すべてのエージェントにインストール: Antigravity（.agents/）、Claude Code（.claude/）、Cursor（.cursor/）、Codex（.agents/ + AGENTS.md）
 ./install.sh --project /path/to/your-android-app --target all
 
-# または Antigravity と Gemini CLI（.agents/）のみにインストール
+# または Antigravity（.agents/）のみにインストール
 ./install.sh --project /path/to/your-android-app --target agy
 
 # バックエンドまたは Web のリポジトリ: スタックを記録し、フロー系スキルがデバイスランナーの代わりに run-task.py を使うようにする（§4.6）
@@ -253,14 +255,20 @@ chmod +x install.sh
 # Claude Code: さらにガードフックと秘密情報の拒否リストを .claude/settings.json に登録（事前にバックアップを作成）。
 # Claude Code は hooks.json を無視するため、このフラグがないとガードは有効になりません。
 ./install.sh --project /path/to/your-android-app --target claude --register-hooks
+
+# Cursor（.cursor/）と Codex（.agents/ + AGENTS.md 内のブロック）。ターゲットはカンマで組み合わせられます。
+# --git-hook は、どのエージェントでも、エージェントがなくても機能する pre-commit チェックを追加します（§4.7）。
+./install.sh --project /path/to/your-android-app --target cursor,codex --git-hook
 ```
+
+`--target all`（デフォルト）は、`agy`、`claude`、`cursor`、`codex` の 4 つすべてを意味します。
 
 インストール時の挙動（デフォルトで安全）:
 - **デフォルトはコピーモードです。** `--symlink` を使うと、このリポジトリでの `git pull` のたびに、インストール先のすべてのプロジェクトでエージェントの振る舞いが即座に変わります。完全に信頼できるリポジトリでのみ使用してください。
 - インストール先に内容の *異なる* 既存ファイルがある場合、それらは削除されず **`.agentic-install-backups/<timestamp>/` に移動されます**。
-- テストの成果物（logcat、スクリーンショット、UI ダンプ）にはトークンや個人情報が含まれる可能性があるため、`--project` はプロジェクトの `.gitignore` に除外ブロック（`.maestro/**/e2e-runs/`、`.maestro/**/issues/`、`.maestro/.run/`、`.worktrees/`、`.claude/figma-cache/`、`.agentic-install-backups/`）を追記します。プロジェクトの `.gitignore` を変更してはならない場合は `--no-gitignore` でスキップし、これらのエントリをご自身で `.git/info/exclude` に追加してください。
+- テストの成果物（logcat、スクリーンショット、UI ダンプ）にはトークンや個人情報が含まれる可能性があるため、`--project` はプロジェクトの `.gitignore` に除外ブロック（`.maestro/**/e2e-runs/`、`.maestro/**/issues/`、`.maestro/.run/`、`.worktrees/`、`.claude/figma-cache/`、`.agentic-install-backups/`、`.agentic/runs/`）を追記します。プロジェクトの `.gitignore` を変更してはならない場合は `--no-gitignore` でスキップし、これらのエントリをご自身で `.git/info/exclude` に追加してください。
 - `--project` は、`.agentic/project.json` が存在しない場合にテンプレートから作成し（上書きされることはありません。§4.4）、`scripts/init-worktree.sh` もインストールします。
-- コピーモードでは、スキルのドキュメントはスクリプトをインストール先のパス（`.claude/skills/...`、`.agents/skills/...`）で参照するよう書き換えられます。
+- コピーモードでは、スキルのドキュメントはスクリプトをインストール先のパス（`.claude/skills/...`、`.agents/skills/...`。`--global` の場合は `~/.claude/skills/...` となり、ホームフォルダのパスにスペースが含まれていても動作します）で参照するよう書き換えられます。
 - `install.sh` は対象フォルダの外側を一切変更しません。インストール後、`/context-init` を一度実行して、プロジェクトの指示ファイルとメモリバンクを作成してください（§4.5）。
 
 #### Claude Code のフック登録（手動での代替手段）
@@ -268,9 +276,11 @@ Claude Code は `settings.json`（キー `hooks`）から **のみ** フック�
 
 #### オプション B: マシン上のすべてのプロジェクトにグローバルにインストールする
 ```bash
-# ~/.gemini/config/（Antigravity と Gemini CLI）と ~/.claude/（Claude Code）にグローバルインストール
+# ~/.gemini/config/（Antigravity）、~/.claude/（Claude Code）、
+# ~/.cursor/skills/（Cursor）、~/.agents/ + ~/.codex/AGENTS.md（Codex）にグローバルインストール
 ./install.sh --global --target all --register-hooks
 ```
+Cursor はグローバルなルールファイルを読み込みません。`~/.cursor/rules/code-hygiene.mdc` の内容（先頭の `---` ヘッダーを除く）を *Cursor Settings → Rules → User Rules* に貼り付けてください。`--git-hook` はプロジェクト単位でのみ使えます。グローバルインストールでは、`init-worktree.sh` をエージェントのフォルダにコピーしなくなりました。このスクリプトは各プロジェクトの `scripts/` に置かれます。
 
 ### 4.3. オプション: CodeGraph のコールグラフ（`guard-blast` が使用）
 
@@ -363,6 +373,34 @@ Android はこのツールキットが作られた対象のスタックであり
 - **設定されたコマンドは、まずガードを通過します。** ガードが拒否または確認を求めるコマンド（コミット、プッシュ、秘密情報ファイル）の場合、`run-task.py` はそれを実行しません（終了コード 3）。
 - **`domain_rules`** により、ドメイン純粋性のガードがどの言語でも機能します。`path` 内への書き込みで、列挙されたモジュールを import するものは拒否されます。名前はモジュール全体、または `.` や `/` の前までのプレフィックスに一致します（`express` は `express-validator` には一致せず、`org.springframework` は `org.springframework.web` に一致します）。
 - **制限事項。** import の検出は行単位のパターン（`import`、`from`、`using`、`use`、`#include`、`require(`、Go の import ブロックのような引用符付きのパスのみの行）に基づきます。引用符付きのモジュール名だけを含む行が誤って検出されることがあり、動的な import は検出されません。`application.yml` や `appsettings.json` のようなファイルは、通常は一般的な設定を保持しているため秘密情報としては扱われません。必要に応じて `secret_paths` に追加してください。
+
+### 4.7. 他のエージェント（Cursor、Codex、ChatGPT）とエージェントなしでの利用
+
+スキルとルールはプレーンな Markdown で、すべてのスクリプトは標準ライブラリだけを使う Python なので、ツールキットの大部分はどのアシスタントでも動作します。エージェントに依存するのはガードです。ガードがエージェントの操作時に実行されるのは、エージェントがそれをフックとして呼び出す場合だけです。
+
+| 構成要素 | Claude Code / Antigravity | Cursor | Codex CLI | ChatGPT（Web） | エージェントなし |
+|---|---|---|---|---|---|
+| スキル | ✅ `.claude/skills/`、`.agents/skills/` | ✅ `.cursor/skills/` | ✅ `.agents/skills/` | `SKILL.md` のテキストをチャットに貼り付ける | チェックリストとして読む |
+| 常時有効なルール | ✅ | ✅ `.cursor/rules/code-hygiene.mdc`（`alwaysApply: true`） | ✅ ルールを指す `AGENTS.md` 内のブロック経由 | チャットに貼り付ける | — |
+| エージェントの各操作に対するガード | ✅（Claude Code: `--register-hooks`） | ❌ | ❌ | ❌ | — |
+| コミット時のガードのファイルチェック（`--git-hook`） | ✅ | ✅ | ✅ | ✅ | ✅ |
+| スクリプト（`suite-runner.py`、`run-task.py`、`validate-flow.py`、`context.py`、`cg.py`、`device.py`、`init_worktree.py`） | ✅ | ✅ | ✅ | 自分で実行する | 自分で実行する |
+
+**エージェントなしでのガード。** `pre-tool-guard.py --check` は、ガードのファイルルール（秘密情報ファイル、`/domain/` 内の `domain_rules` と `android.*` の import、Maestro フローの名前、座標によるタップ、アサーションの欠落）をステージされたファイルに適用し、問題ごとに 1 行を出力して、問題が 1 つでも見つかれば終了コード 1 で終了します。AI もネットワークも必要ありません。
+
+```bash
+python3 .agents/hooks/scripts/pre-tool-guard.py --check                  # ステージされたファイル
+python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # 指定したファイル。ディスクから読み込む（CI）
+```
+スクリプトは、インストールしたターゲットのフォルダ配下にあります: `.agents/`（agy、codex）、`.claude/` または `.cursor/`。終了コード: 0 は問題なし、1 は問題あり、2 は git リポジトリの外でファイルが指定されていない場合です。指定したファイルはリポジトリのトップを基準にチェックされるため、どのサブフォルダから実行しても `.agentic/project.json` が適用されます。
+
+`install.sh --project <dir> --git-hook` はこれを `.git/hooks/pre-commit` としてインストールするため、誰が（あるいは何が）コードを書いたかにかかわらず、すべてのコミットがチェックされます。`git commit --no-verify` で 1 回だけスキップできます。すでに `pre-commit` フック（Husky、pre-commit フレームワーク、独自のもの）がある場合はそのまま残され、インストーラーがそこに追加すべき行を表示します。`--project` がリポジトリのサブフォルダである場合（リポジトリのルートに対してインストーラーを実行してください）や、`core.hooksPath` がリポジトリの外を指している場合（代わりにインストーラーがそこに追加すべき行を表示します）は、フックはインストールされません。エージェントが git フックを書き込む・削除する、または `core.hooksPath` を変更する前には、ガードが確認を求めます。
+
+**制限事項。**
+- コミット時のチェックが対象とするのはファイルだけです。コマンドのルール（`git push`、`maestro test` の直接実行、`curl | sh`、マルチデバイスでのインストール）にはエージェントのフックが必要なため、適用されるのは Claude Code と Antigravity だけです。
+- ガードがエージェントに求める確認（エージェント設定や `.agentic/project.json` の編集）は、コミット時にはスキップされます。これらはコードではなくエージェントに関するものだからです。
+- Codex がルールを読むのは、`AGENTS.md` がそう指示しているからにすぎません。Cursor と Codex はどちらも、スキルをいつ読み込むかを自分で判断します。`AskUserQuestion` で承認を待つスキルや `/clear` で新しいセッションを始めるスキル（Claude Code の機能）は、これらのエージェントでは代わりにプレーンテキストで質問します。スキルが `/clear` と指示する箇所では、新しいチャットを始めてください。
+- `token-usage.py` が読み取るのは Claude Code と Antigravity のトランスクリプトだけです。
 
 ---
 
@@ -466,7 +504,7 @@ Android はこのツールキットが作られた対象のスタックであり
     # 単一の垂直スライスのステップを、ストリーミングターミナルで実行
     /test-runner .maestro/02-checkout/ -m step
 
-    # 高速なプロセス内でのバグ再現実行（タイムアウト 15 秒）
+    # バグ再現実行: repro フローのみ、最初の失敗で停止、ライブターミナル
     /test-runner plans/APP-8092/flow-bug.md -m repro
 
     # ANSI ストリーミングモニター付きで回帰スイート全体を実行
@@ -482,7 +520,7 @@ Android はこのツールキットが作られた対象のスタックであり
     - `"run smoke tests"` $\to$ smoke モードで実行
 - **呼び出し方法 2: CLI での直接実行（ターミナル / シェル / CI）:**
   ```bash
-  # 'repro' モード: バグ再現のための高速なプロセス内実行
+  # 'repro' モード: repro フローのみ、最初の失敗で停止
   python3 skills/test-runner/scripts/suite-runner.py plans/APP-8092/flow-bug.md -m repro
 
   # 'step' モード: 垂直スライスのステップを外部のストリーミングターミナルで実行
@@ -573,20 +611,22 @@ Android はこのツールキットが作られた対象のスタックであり
 
 `agentic-sdlc` は、包括的な **トークンゼロの分離トリニティ** を提供します。
 
-### 🛡️ 1. トークンゼロの Android ワークツリー初期化ツール（`scripts/init-worktree.sh` — <0.2s）
+### 🛡️ 1. トークンゼロの Android ワークツリー初期化ツール（`scripts/init-worktree.sh`）
 LLM トークンを一切使わずに、チケットごとに分離されたワークスペースを生成します。
 ```bash
 ./scripts/init-worktree.sh PAY-101
 # またはカスタムブランチを指定:
 ./scripts/init-worktree.sh PAY-101 -b feature/pay-checkout
 ```
-- **自動セットアップ:** `.worktrees/<TICKET>` を作成し、まだ ignore されていない場合は `.worktrees/` を `.git/info/exclude` に追加します。追跡対象のファイルは一切変更されません。
+`init-worktree.sh` は `init_worktree.py`（Python 3.9+）を実行します。`--from <ref>`（または `--from-ref`）、`--workers <N>`、`--dir <path>` も指定でき、`-h` で一覧を表示します。
+- **自動セットアップ:** `.worktrees/<TICKET>` を作成し、まだ ignore されていない場合は `.worktrees/` をリポジトリの `info/exclude` に追加します。追跡対象のファイルは一切変更されません。メインのチェックアウト、リンクされたワークツリー、サブモジュール、`--separate-git-dir` のリポジトリのいずれからでも動作します。
+- **新しいワークツリーはクリーンな状態で始まります:** 作成した各リンクと、作成した `gradle.properties` は `info/exclude` に追加されます（`/memory-bank`、`/.claude` など）。このファイルはすべてのワークツリーで共有されるため、メインのチェックアウトにある未追跡かつ ignore されていない `.claude/` や `.cursor/` も `git status` に表示されなくなります。そのようなフォルダは `git add -f` でコミットしてください。
 - **追跡対象のファイルはそのまま:** git がすでに追跡しているファイルやフォルダ（例: コミット済みの `google-services.json`）は維持され、リンクに置き換えられることはありません。
 - **重要な Android ファイルとエージェントファイルの自動シンボリックリンク:**
   - `local.properties`（必要な Android SDK のパス `sdk.dir` を含む）。
   - `keystore.properties`、`secrets.properties`（署名の設定）。
   - `google-services.json`（ルートおよびすべてのサブモジュール内）。
-  - `.agents/` と `.claude/`（11 個のスキル、ルール、Pre-tool ガードフックのすべてをワークツリーに複製）、さらに `.agentic/`、およびローカル専用（未追跡）の指示ファイルと `memory-bank/`。
+  - `.agents/`、`.claude/`、`.cursor/`（11 個のスキル、ルール、Pre-tool ガードフックのすべてをワークツリーに複製）、さらに `.agentic/`、およびローカル専用（未追跡）の指示ファイルと `memory-bank/`。
 - **RAM の保護:** `.worktrees/<TICKET>/gradle.properties` に `org.gradle.workers.max=2` を注入し、同時に動作する Gradle デーモンがシステムメモリを枯渇させずに軽量なまま動作するようにします。`gradle.properties` が追跡対象の場合は変更せず、代わりに `./gradlew` に `--max-workers=2` を渡してください。
 
 ### 🔒 2. ミューテックスによるデバイスロックを用いたビルドとインストールの分離（`suite-runner.py --install`）
@@ -602,9 +642,9 @@ LLM トークンを一切使わずに、チケットごとに分離されたワ�
   3. APK をそのデバイスにのみデプロイします（`adb -s <locked_device_id> install -r -t [-d on emulators] ...`）。
   4. ロックされたエミュレータに対して、完全に分離された状態で Maestro のテストフローを実行します。
 
-### ⚡ 3. 衝突を防ぐ機械的な Pre-Tool ゲート（`pre-tool-guard.py` — <20ms）
+### ⚡ 3. 衝突を防ぐ機械的な Pre-Tool ゲート（`pre-tool-guard.py`）
 2 台以上のデバイスが稼働している状態で、エージェントが `ANDROID_SERIAL` を指定せずに `./gradlew ... install...` を実行しようとした場合:
-- 機械的なガード `pre-tool-guard.py` がこれを捕捉し、**<20ms でコマンドを拒否します**。
+- 機械的なガード `pre-tool-guard.py` がこれを捕捉し、**コマンドを実行前に拒否します**。
 - エージェントを、分離されたビルド（`./gradlew assembleDebug`）と分離されたインストール（`suite-runner.py --install`）へと誘導します。
 
 ---
@@ -619,9 +659,9 @@ agentic-sdlc/
 ├── README.md                     # 利用マニュアルと連携パイプライン（英語）
 ├── README_VI.md                  # 利用マニュアルと連携パイプライン（ベトナム語）
 ├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # 利用マニュアル（中国語、日本語、韓国語、フランス語、ドイツ語）
-├── install.sh                    # Antigravity、Gemini CLI、Claude Code 向けのワンクリックインストーラー
+├── install.sh                    # Antigravity、Claude Code、Cursor、Codex 向けのワンクリックインストーラー
 ├── scripts/
-│   ├── init-worktree.sh          # トークンゼロの Android ワークツリー初期化スクリプト（<0.2s）
+│   ├── init-worktree.sh          # init_worktree.py を実行（従来のコマンドのために残しています）
 │   ├── init_worktree.py          # クロスプラットフォーム対応の Python 版ワークツリー初期化ツール
 │   └── register-claude-hooks.py  # ガードフックと秘密情報の拒否リストを Claude Code の settings.json にマージ（冪等、バックアップあり）
 ├── tests/
@@ -630,12 +670,16 @@ agentic-sdlc/
 │   ├── test_commit_policy.py     # コミット禁止 / 帰属表示禁止ポリシーのユニットテスト
 │   ├── test_project_config.py    # .agentic/project.json、インストール先のパス、ワークツリー初期化ツールのユニットテスト
 │   ├── test_context.py           # コンテキストチェッカーと agent-config / global-change ガードのユニットテスト
-│   └── test_stacks.py            # Android 以外のスタック向けのユニットテスト: 秘密情報、domain_rules、run-task.py
+│   ├── test_stacks.py            # Android 以外のスタック向けのユニットテスト: 秘密情報、domain_rules、run-task.py
+│   ├── test_no_agent.py          # pre-tool-guard.py --check、pre-commit フック、Cursor / Codex ターゲットのユニットテスト
+│   ├── test_guard_fixes.py       # ガードの誤検知と見落とし、想定外のペイロード、設定マージ処理
+│   ├── test_install_fixes.py     # インストーラーの --git-hook の制限、グローバルパス、ワークツリー初期化ツール
+│   └── test_script_fixes.py      # デバイスロック、割り込み、再開、マスキング（suite-runner）、run-task、context、validate-flow
 ├── hooks/
-│   ├── hooks.json                # Antigravity / Gemini CLI 向けの PreToolUse フック設定
+│   ├── hooks.json                # Antigravity 向けの PreToolUse フック設定
 │   ├── claude-settings.snippet.json  # 同じフックと拒否リストを Claude Code の settings.json スキーマで記述したもの
 │   └── scripts/
-│       └── pre-tool-guard.py     # <20ms の機械的ガード（ドメイン純粋性、Maestro YAML、CLI とマルチデバイスの安全性）
+│       └── pre-tool-guard.py     # 機械的ガード、0.1 秒未満（ドメイン純粋性、Maestro YAML、CLI とマルチデバイスの安全性）。--check はエージェントなしでファイルルールを実行
 ├── templates/
 │   └── project.example.json      # .agentic/project.json の出発点
 ├── rules/

@@ -10,13 +10,13 @@ Khi các trợ lý AI phát triển phần mềm tiến hóa từ việc gợi �
 Để đạt **tính thực dụng tối đa** và loại bỏ chi phí đọc file thừa (tool-call overhead), repository này kết hợp chặt chẽ 3 tầng bảo vệ: **Quy tắc nền luôn bật (Always-On Rule)**, **Chốt chặn cơ học 0-Token (PreToolUse Hook)**, và **Các kỹ năng tác vụ chuyên biệt (Agent Skills)**:
 
 - **1 Quy Tắc Nền Luôn Bật (`rules/code-hygiene.md`)**: Tự động áp dụng thiết kế SOLID tinh gọn (trước khi code), chuẩn comment "Why-only" (trong khi code), và dọn rác YAGNI (sau khi code) trên mọi dòng code mà không cần gọi lệnh.
-- **1 Chốt Chặn Hook Cơ Học (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Chạy dưới 20ms với chi phí 0 token trước khi AI ghi file hoặc chạy lệnh bash, chặn cứng 100% hành vi `import android.*` trong `/domain/`, viết Maestro YAML sai chuẩn (`point:` hoặc thiếu assert), và gọi `maestro test` thô gây tràn token.
+- **1 Chốt Chặn Hook Cơ Học (`hooks/hooks.json` & `hooks/scripts/pre-tool-guard.py`)**: Chạy dưới 0.1 s với chi phí 0 token trước khi AI ghi file hoặc chạy lệnh bash, chặn cứng 100% hành vi `import android.*` trong `/domain/`, viết Maestro YAML sai chuẩn (`point:` hoặc thiếu assert), và gọi `maestro test` thô gây tràn token.
 - **11 Agent Skills Chuyên Biệt (`skills/`)** chuẩn hóa theo các pha của vòng đời phát triển phần mềm (SDLC):
   - **`plan-*`**: Chuẩn hóa yêu cầu & Lập kế hoạch kiến trúc (`plan-feature`, `plan-slicing`).
   - **`code-*`**: Bóc tách tầng nghiệp vụ thuần Kotlin (`code-domain`).
   - **`guard-*`**: Kiểm soát bán kính rủi ro & khóa vành đai an toàn (`guard-blast`).
   - **`test-*`**: Điều tra lỗi, soạn thảo kịch bản & chạy test trên thiết bị (`test-hunter`, `test-author`, `test-runner`).
-  - **`flow-*`**: Nhạc trưởng điều phối tự động hóa khép kín (`flow-bug`).
+  - **`flow-*`**: Nhạc trưởng điều phối tự động hóa khép kín (`flow-bug`, `flow-task`).
   - **`ship-*`**: Kiểm toán diff & xuất xưởng Merge Request (`ship-mr`).
   - **`context-*`**: File chỉ dẫn của dự án & memory bank có giới hạn dung lượng (`context-init`).
 
@@ -27,7 +27,7 @@ Khi các trợ lý AI phát triển phần mềm tiến hóa từ việc gợi �
 ### `rules/code-hygiene.md` — Thiết Kế Tinh Gọn (Lean SOLID) · Chú Thích Ý Đồ (Why-Only) · Dọn Rác (YAGNI Simplify)
 - **Nỗi đau thực tế:** Ở các phiên bản đầu, việc kiểm soát chất lượng code bị tách làm 3 skill rời (`code-solid`, `code-doc`, `code-simplify`). Trong thực tế làm việc hàng ngày, không lập trình viên nào gõ 3 lệnh slash command liên tiếp chỉ để viết một đoạn code sạch, và các luồng tự động phải tốn thêm 2–3 lượt gọi `read_file` chỉ để nạp các checklist ngắn.
 - **Tại sao tiến hóa thành Always-On Rule:** Chất lượng code là **bất biến (invariant)**, không phải một bước tùy chọn. Mọi dòng code AI viết ra đều phải mặc định chống over-engineering, không có comment rác và tự làm phẳng logic trước khi trả kết quả.
-- **Giải pháp & Giá trị:** Hợp nhất trọn vẹn 3 chốt chặn vào một file Rule 45 dòng luôn kích hoạt:
+- **Giải pháp & Giá trị:** Hợp nhất trọn vẹn 3 chốt chặn vào một file Rule duy nhất luôn kích hoạt (`rules/code-hygiene.md`):
   1. **Trước khi code (Lean SOLID):** Phản biện các lớp trừu tượng thừa (*"Interface này có thực sự có từ 2 implementation trở lên không?"*).
   2. **Trong khi code (Why-Only Docs):** Cấm tuyệt đối comment dịch lại cú pháp code; bắt buộc mọi mệnh đề nhân quả trong comment phải được đối chiếu với dòng code thực tế.
   3. **Sau khi code (YAGNI Simplify):** Làm phẳng `if/else` bằng early return, xóa sạch `Log.d` tạm, và cấm mở `public` chỉ để phục vụ unit test.

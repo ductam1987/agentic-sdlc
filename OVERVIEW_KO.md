@@ -10,13 +10,13 @@ AI 코딩 어시스턴트가 단순한 코드 자동 완성에서 자율적인 �
 실용성을 극대화하고 도구 호출 오버헤드를 없애기 위해, 이 저장소는 **상시 적용 코딩 가드레일(규칙)**, **제로 토큰 기계적 검사(훅)**, 그리고 **작업별 워크플로(스킬)** 세 가지를 분리합니다.
 
 - **1개의 상시 적용 핵심 규칙 (`rules/code-hygiene.md`)**: 수동 호출 없이 모든 코드 줄에 Lean SOLID 설계(코딩 전), Intent-Only 문서화(코딩 중), YAGNI 단순화(코딩 후)를 강제합니다.
-- **1개의 제로 토큰 PreToolUse 훅 (`hooks/hooks.json` 및 `hooks/scripts/pre-tool-guard.py`)**: 파일 쓰기나 셸 명령 전에 <20ms 안에 실행되어, `/domain/` 내의 `import android.*`, 잘못된 Maestro YAML 플로(`point:` 탭 또는 어서션 누락), 토큰을 낭비하는 원시 `maestro test` 명령을 기계적으로 차단합니다.
+- **1개의 제로 토큰 PreToolUse 훅 (`hooks/hooks.json` 및 `hooks/scripts/pre-tool-guard.py`)**: 파일 쓰기나 셸 명령 전에 0.1초 미만으로 실행되어, `/domain/` 내의 `import android.*`, 잘못된 Maestro YAML 플로(`point:` 탭 또는 어서션 누락), 토큰을 낭비하는 원시 `maestro test` 명령을 기계적으로 차단합니다.
 - SDLC 단계별로 구성된 **11개의 전문 에이전트 스킬 (`skills/`)**:
   - **`plan-*`**: 요구사항 정규화 및 아키텍처 슬라이싱 (`plan-feature`, `plan-slicing`).
   - **`code-*`**: 순수 도메인 로직 추출 (`code-domain`).
   - **`guard-*`**: 영향 범위 봉쇄 및 안전 Allowlist (`guard-blast`).
   - **`test-*`**: 결함 조사, 테스트 작성 및 디바이스 실행 (`test-hunter`, `test-author`, `test-runner`).
-  - **`flow-*`**: 폐쇄 루프 멀티 스킬 오케스트레이션 (`flow-bug`).
+  - **`flow-*`**: 폐쇄 루프 멀티 스킬 오케스트레이션 (`flow-bug`, `flow-task`).
   - **`ship-*`**: Diff 감사 및 프로덕션 전달 (`ship-mr`).
   - **`context-*`**: 프로젝트 지침 파일 및 크기 예산이 정해진 메모리 뱅크 (`context-init`).
 
@@ -27,7 +27,7 @@ AI 코딩 어시스턴트가 단순한 코드 자동 완성에서 자율적인 �
 ### `rules/code-hygiene.md` — Lean SOLID · Why-Only Docs · YAGNI Simplify
 - **실제 문제점:** 초기 버전에서는 코드 품질을 세 개의 개별 스킬(`code-solid`, `code-doc`, `code-simplify`)로 나누었습니다. 일상적인 실무에서 개발자들은 깨끗한 코드를 작성하려고 세 개의 슬래시 명령을 따로 호출하는 일이 거의 없었고, 오케스트레이터는 얇은 체크리스트를 로드하느라 여러 번의 `read_file` 도구 호출을 낭비했습니다.
 - **단일 규칙으로 발전한 이유:** 코드 품질은 선택적인 워크플로 단계가 아니라 **불변 조건**입니다. 에이전트가 작성하는 모든 코드 줄은 기본적으로 Lean SOLID, 신호가 높은 주석, YAGNI 기반의 군더더기 제거를 준수해야 합니다.
-- **구체적인 해결책과 가치:** 세 단계를 모두 45줄짜리 단일 상시 적용 규칙으로 통합합니다.
+- **구체적인 해결책과 가치:** 세 단계를 모두 단일 상시 적용 규칙(`rules/code-hygiene.md`)으로 통합합니다.
   1. **코딩 전 (Lean SOLID):** 불필요한 추상화에 이의를 제기합니다(*"이 인터페이스에 실제로 2개 이상의 구현체가 있는가?"*).
   2. **코딩 중 (Why-Only Docs):** 문법을 그대로 옮겨 적는 주석을 금지하고, 주석에 담긴 모든 인과적 주장을 실제 코드 줄과 대조해 검증하도록 요구합니다.
   3. **코딩 후 (YAGNI Simplify):** 가드 절로 깊은 중첩을 평탄화하고, 디버그 로그(`Log.d`)를 제거하며, 테스트만을 위해 가시성을 `public`으로 넓히는 것을 금지합니다.

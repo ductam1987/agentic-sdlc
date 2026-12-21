@@ -10,13 +10,13 @@
 为了最大限度地讲求实效并消除工具调用开销,本仓库将**始终生效的编码护栏(规则)**、**零 Token 开销的机械检查(钩子)**和**面向特定任务的工作流(技能)**相互分离:
 
 - **1 条始终生效的核心规则(`rules/code-hygiene.md`)**:无需手动调用,就在每一行代码上强制执行精简 SOLID 设计(编码前)、只写意图的文档(编码中)以及 YAGNI 精简(编码后)。
-- **1 个零 Token 开销的 PreToolUse 钩子(`hooks/hooks.json` 与 `hooks/scripts/pre-tool-guard.py`)**:在文件写入或 Shell 命令执行前运行,耗时 <20ms,以机械方式拦截 `/domain/` 中的 `import android.*`、无效的 Maestro YAML flow(`point:` 坐标点击或缺少断言),以及会造成 Token 浪费的原始 `maestro test` 命令。
+- **1 个零 Token 开销的 PreToolUse 钩子(`hooks/hooks.json` 与 `hooks/scripts/pre-tool-guard.py`)**:在文件写入或 Shell 命令执行前运行,耗时不到 0.1 s,以机械方式拦截 `/domain/` 中的 `import android.*`、无效的 Maestro YAML flow(`point:` 坐标点击或缺少断言),以及会造成 Token 浪费的原始 `maestro test` 命令。
 - **11 个专用 Agent 技能(`skills/`)**,按 SDLC 阶段组织:
   - **`plan-*`**:需求规范化与架构切片(`plan-feature`、`plan-slicing`)。
   - **`code-*`**:纯领域逻辑抽取(`code-domain`)。
   - **`guard-*`**:影响范围(Blast Radius)控制与安全白名单(`guard-blast`)。
   - **`test-*`**:缺陷调查、测试编写与设备执行(`test-hunter`、`test-author`、`test-runner`)。
-  - **`flow-*`**:闭环的多技能编排(`flow-bug`)。
+  - **`flow-*`**:闭环的多技能编排(`flow-bug`、`flow-task`)。
   - **`ship-*`**:Diff 审查与生产交付(`ship-mr`)。
   - **`context-*`**:项目指令文件与有大小预算的记忆库(`context-init`)。
 
@@ -27,7 +27,7 @@
 ### `rules/code-hygiene.md` —— 精简 SOLID · 只写 Why 的文档 · YAGNI 精简
 - **真实痛点:** 早期版本把代码质量拆分成三个独立技能(`code-solid`、`code-doc`、`code-simplify`)。在日常实践中,开发者很少会为了写出整洁的代码而调用三个独立的斜杠命令,编排器也在加载这些单薄的检查清单时浪费了多次 `read_file` 工具调用。
 - **为什么演变为单一规则:** 代码质量是一项**恒定约束**,而不是可选的工作流步骤。Agent 写下的每一行代码都必须默认遵循精简 SOLID、高信息量注释以及 YAGNI 去冗余原则。
-- **具体方案与价值:** 将三个阶段合并为一条 45 行、始终生效的规则:
+- **具体方案与价值:** 将三个阶段合并为一条始终生效的规则(`rules/code-hygiene.md`):
   1. **编码前(精简 SOLID):** 质疑不必要的抽象(*"这个接口真的有 2 个以上的实现吗?"*)。
   2. **编码中(只写 Why 的文档):** 禁止逐字复述语法的注释;要求注释中的每一条因果性陈述都经过实际代码行的核实。
   3. **编码后(YAGNI 精简):** 用卫语句展平深层嵌套,移除调试日志(`Log.d`),并禁止仅仅为了测试而把可见性放宽为 `public`。

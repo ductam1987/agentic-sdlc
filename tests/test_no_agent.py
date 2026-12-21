@@ -120,5 +120,107 @@ class CheckMode(unittest.TestCase):
             self.assertEqual(check(d).returncode, 2)
 
 
+class CursorAndCodexTargets(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.project = pathlib.Path(self.tmp.name).resolve()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_cursor_gets_skills_an_always_on_mdc_rule_and_the_guard(self):
+        proc = install(self.project, "--target", "cursor")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        skill = (self.project / ".cursor/skills/test-runner/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("python3 .cursor/skills/test-runner/scripts/suite-runner.py", skill)
+        rule = (self.project / ".cursor/rules/code-hygiene.mdc").read_text(encoding="utf-8")
+        self.assertTrue(rule.startswith("---\n"))
+        front, body = rule[4:].split("\n---\n", 1)
+        self.assertIn("alwaysApply: true", front)
+        self.assertNotIn("trigger:", front)
+        self.assertIn("# Core Rule: Code Hygiene", body)
+        self.assertFalse((self.project / ".cursor/rules/code-hygiene.md").exists())
+        self.assertTrue((self.project / ".cursor/hooks/scripts/pre-tool-guard.py").is_file())
+        self.assertFalse((self.project / ".claude").exists())
+        self.assertFalse((self.project / ".agents").exists())
+
+        self.assertEqual(install(self.project, "--target", "cursor").returncode, 0)
+        self.assertFalse((self.project / ".agentic-install-backups").exists(), "an unchanged reinstall must not back up")
+
+    def test_codex_uses_agents_skills_and_an_agents_md_block(self):
+        (self.project / "AGENTS.md").write_text("# My project\n\nKeep this.\n")
+        proc = install(self.project, "--target", "codex")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        skill = (self.project / ".agents/skills/test-runner/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("python3 .agents/skills/test-runner/scripts/suite-runner.py", skill)
+        self.assertTrue((self.project / ".agents/rules/code-hygiene.md").is_file())
+        self.assertFalse((self.project / ".agents/hooks.json").exists(), "hooks.json is for Antigravity / Gemini only")
+        agents = (self.project / "AGENTS.md").read_text()
+        self.assertTrue(agents.startswith("# My project\n\nKeep this.\n"))
+        self.assertIn(".agents/rules/code-hygiene.md", agents)
+
+        self.assertEqual(install(self.project, "--target", "codex").returncode, 0)
+        self.assertEqual((self.project / "AGENTS.md").read_text(), agents, "a second install must not add the block again")
+
+    def test_targets_can_be_combined(self):
+        proc = install(self.project, "--target", "cursor,codex")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((self.project / ".cursor/skills/flow-bug/SKILL.md").is_file())
+        self.assertTrue((self.project / ".agents/skills/flow-bug/SKILL.md").is_file())
+        self.assertFalse((self.project / ".claude").exists())
+
+    def test_unknown_target_is_refused(self):
+        self.assertNotEqual(install(self.project, "--target", "cursor,vim").returncode, 0)
+        self.assertFalse((self.project / ".cursor").exists())
+
+
+class GitHook(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self.tmp.name).resolve()
+        git(self.repo, "init", "-q")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commit(self, rel, text):
+        write(self.repo, rel, text)
+        git(self.repo, "add", "--", rel)
+        return git(self.repo, "commit", "-qm", rel, check=False)
+
+    def test_pre_commit_blocks_violations_and_lets_clean_commits_through(self):
+        proc = install(self.repo, "--target", "codex", "--git-hook")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        hook = self.repo / ".git/hooks/pre-commit"
+        self.assertTrue(os.access(hook, os.X_OK))
+
+        bad = self.commit("app/domain/Foo.kt", ANDROID_DOMAIN)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("[domain-purity-guard]", bad.stdout + bad.stderr)
+
+        self.assertEqual(self.commit("app/domain/Foo.kt", PURE_DOMAIN).returncode, 0)
+
+    def test_an_existing_pre_commit_hook_is_left_alone(self):
+        hook = self.repo / ".git/hooks/pre-commit"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        proc = install(self.repo, "--target", "codex", "--git-hook")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 0\n")
+        self.assertIn("--check", proc.stdout)
+
+    def test_reinstall_replaces_our_own_hook(self):
+        self.assertEqual(install(self.repo, "--target", "codex", "--git-hook").returncode, 0)
+        proc = install(self.repo, "--target", "codex", "--git-hook")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("left alone", proc.stdout)
+
+    def test_global_scope_refuses_git_hook(self):
+        proc = subprocess.run(["bash", str(ROOT / "install.sh"), "--global", "--target", "codex", "--git-hook"],
+                              capture_output=True, text=True, env={**os.environ, "HOME": str(self.repo)})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse((self.repo / ".agents").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

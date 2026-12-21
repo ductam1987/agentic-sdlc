@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# install.sh — installer for agentic-sdlc (Antigravity, Gemini CLI, Claude Code)
+# install.sh — installer for agentic-sdlc (Antigravity, Gemini CLI, Claude Code, Cursor, Codex)
 #
 # Usage:
-#   ./install.sh --project /path/to/repo [--stack android|backend|web] [--target agy|claude|all] [--symlink] [--register-hooks] [--no-gitignore]
-#   ./install.sh --global [--target agy|claude|all] [--symlink] [--register-hooks]
+#   ./install.sh --project /path/to/repo [--stack android|backend|web] [--target <list>] [--symlink] [--register-hooks] [--git-hook] [--no-gitignore]
+#   ./install.sh --global [--target <list>] [--symlink] [--register-hooks]
+#   <list>: agy, claude, cursor, codex or all, comma-separated (e.g. cursor,codex)
 #
 # Defaults are conservative:
 #   * COPY mode (reviewed, pinned files). `--symlink` makes `git pull` of this repo change agent behaviour
@@ -18,6 +19,7 @@ MODE="copy"
 SCOPE=""
 PROJECT_DIR=""
 REGISTER_HOOKS="false"
+GIT_HOOK="false"
 UPDATE_GITIGNORE="true"
 STACK=""
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -27,18 +29,22 @@ BACKUP_BASE=""   # backups mirror each file's path relative to this (project dir
 usage() {
   cat <<EOF
 Usage:
-  ./install.sh --project <path-to-android-repo> [--target agy|claude|all] [options]
-  ./install.sh --global [--target agy|claude|all] [options]
+  ./install.sh --project <path-to-repo> [--target <list>] [options]
+  ./install.sh --global [--target <list>] [options]
 
 Options:
-  --project <dir>     Install into a specific Android project workspace (.agents/ and/or .claude/)
-  --global            Install globally (~/.gemini/config/ and/or ~/.claude/)
-  --target <name>     Platform: 'agy' (Antigravity & Gemini CLI), 'claude' (Claude Code), or 'all' (default: all)
+  --project <dir>     Install into a project (.agents/, .claude/, .cursor/, AGENTS.md, by target)
+  --global            Install globally (~/.gemini/config/, ~/.claude/, ~/.cursor/, ~/.agents/ + ~/.codex/AGENTS.md)
+  --target <list>     Comma-separated: 'agy' (Antigravity & Gemini CLI), 'claude' (Claude Code), 'cursor' (Cursor),
+                      'codex' (Codex CLI), or 'all' (default: all four)
   --copy              Copy files (default)
   --symlink           Symlink instead of copying (auto-updates on 'git pull' — trust this repo first)
   --register-hooks    Claude Code only: merge the guard hook + secret deny-list into settings.json
                       (project: <dir>/.claude/settings.json, global: ~/.claude/settings.json; backed up first).
                       Without it Claude Code does NOT run the guard — see README §4.2.
+  --git-hook          --project only: add a git pre-commit hook that runs the guard's file checks
+                      (secrets, domain imports, Maestro flows) on staged files. Needs no AI agent.
+                      An existing pre-commit hook is left alone; the line to add is printed.
   --no-gitignore      --project only: do not append the artifact/secret ignore block to <dir>/.gitignore
   --stack <name>      --project only: android (default), backend or web. Written to .agentic/project.json when
                       that file is created; it tells the flow skills which build and test tools apply.
@@ -76,6 +82,10 @@ while [[ $# -gt 0 ]]; do
       REGISTER_HOOKS="true"
       shift
       ;;
+    --git-hook)
+      GIT_HOOK="true"
+      shift
+      ;;
     --no-gitignore)
       UPDATE_GITIGNORE="false"
       shift
@@ -99,10 +109,24 @@ if [[ -z "$SCOPE" ]]; then
   usage
 fi
 
-case "$TARGET" in
-  agy|claude|all) ;;
-  *) echo "Error: --target must be agy, claude or all (got '$TARGET')."; exit 1 ;;
-esac
+WANT_AGY="false"; WANT_CLAUDE="false"; WANT_CURSOR="false"; WANT_CODEX="false"
+[[ -n "$TARGET" ]] || { echo "Error: --target needs a value (agy, claude, cursor, codex or all)."; exit 1; }
+IFS=',' read -r -a TARGET_LIST <<< "$TARGET"
+for t in "${TARGET_LIST[@]}"; do
+  case "$t" in
+    agy) WANT_AGY="true" ;;
+    claude) WANT_CLAUDE="true" ;;
+    cursor) WANT_CURSOR="true" ;;
+    codex) WANT_CODEX="true" ;;
+    all) WANT_AGY="true"; WANT_CLAUDE="true"; WANT_CURSOR="true"; WANT_CODEX="true" ;;
+    *) echo "Error: --target takes agy, claude, cursor, codex or all, comma-separated (got '$t')."; exit 1 ;;
+  esac
+done
+
+if [[ "$GIT_HOOK" == "true" && "$SCOPE" != "project" ]]; then
+  echo "Error: --git-hook works with --project only (a pre-commit hook belongs to one repository)."
+  exit 1
+fi
 
 case "$STACK" in
   ""|android|backend|web) ;;
@@ -148,10 +172,24 @@ for md in root.rglob("*.md"):
 PY
 }
 
+# Cursor loads always-on rules only from `.mdc` files whose frontmatter says `alwaysApply: true`.
+write_cursor_rule() {
+  python3 - "$1" "$2" <<'PY'
+import pathlib, re, sys
+src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+text = src.read_text(encoding="utf-8")
+m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+front, body = (m.group(1), text[m.end():]) if m else ("", text)
+desc = next((line for line in front.splitlines() if line.startswith("description:")), "description: Always-on rule")
+dst.write_text(f"---\n{desc}\nalwaysApply: true\n---\n{body}", encoding="utf-8")
+PY
+}
+
 install_into_dir() {
   local base_dir="$1"
   local include_hooks_json="$2"
   local skills_prefix="$3"   # how an agent reaches the skills from the project root
+  local rule_format="${4:-md}"   # md, or mdc for Cursor
 
   mkdir -p "$base_dir/skills" "$base_dir/rules" "$base_dir/hooks/scripts" "$base_dir/scripts"
 
@@ -170,7 +208,18 @@ install_into_dir() {
     fi
   done
 
-  link_or_copy "$REPO_DIR/rules/code-hygiene.md" "$base_dir/rules/code-hygiene.md"
+  if [[ "$rule_format" == "mdc" ]]; then
+    # A converted file cannot be a symlink, so the Cursor rule is always a copy.
+    local rule_stage saved_mode="$MODE"
+    rule_stage="$(mktemp -d)"
+    write_cursor_rule "$REPO_DIR/rules/code-hygiene.md" "$rule_stage/code-hygiene.mdc"
+    MODE="copy"
+    link_or_copy "$rule_stage/code-hygiene.mdc" "$base_dir/rules/code-hygiene.mdc"
+    MODE="$saved_mode"
+    rm -rf "$rule_stage"
+  else
+    link_or_copy "$REPO_DIR/rules/code-hygiene.md" "$base_dir/rules/code-hygiene.md"
+  fi
   link_or_copy "$REPO_DIR/hooks/scripts/pre-tool-guard.py" "$base_dir/hooks/scripts/pre-tool-guard.py"
 
   if [[ -f "$REPO_DIR/scripts/init-worktree.sh" ]]; then
@@ -194,6 +243,62 @@ claude_hooks_step() {
     echo "⚠️  Claude Code guard hook is NOT active yet (Claude Code ignores hooks.json)."
     echo "   Re-run with --register-hooks, or merge hooks/claude-settings.snippet.json into $settings_file."
   fi
+}
+
+# Codex reads instructions from AGENTS.md only, so it gets a short marked block that points at the rule and skills.
+AGENTS_MD_MARK="<!-- >>> agentic-sdlc >>> -->"
+add_agents_md_block() {
+  local file="$1"
+  local base="$2"   # where the rule and skills sit, as the agent should read the path
+  if [[ -f "$file" ]] && grep -qF "$AGENTS_MD_MARK" "$file"; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$file")"
+  {
+    [[ -f "$file" && -s "$file" ]] && echo ""
+    cat <<EOF
+$AGENTS_MD_MARK
+## Agentic SDLC
+- At the start of every coding task, read \`$base/rules/code-hygiene.md\` and follow it for the whole task.
+- Workflows are skills in \`$base/skills/\` (plan-feature, flow-bug, flow-task, test-runner, ship-mr ...).
+  When the user names one, read its \`SKILL.md\` and follow it step by step.
+<!-- <<< agentic-sdlc <<< -->
+EOF
+  } >> "$file"
+  echo "📝 Added the agentic-sdlc block to $file"
+}
+
+# The pre-commit hook runs the guard's file checks with no agent involved. Paths are relative to the repo top.
+GIT_HOOK_MARK="# agentic-sdlc pre-commit"
+install_git_hook() {
+  local project="$1" guard_rel="$2" hooks_dir hook
+  if ! hooks_dir="$(git -C "$project" rev-parse --git-path hooks 2>/dev/null)"; then
+    echo "⚠️  --git-hook: $project is not a git repository; no pre-commit hook installed."
+    return 0
+  fi
+  [[ "$hooks_dir" == /* ]] || hooks_dir="$project/$hooks_dir"
+  hook="$hooks_dir/pre-commit"
+  if [[ -e "$hook" ]] && ! grep -qF "$GIT_HOOK_MARK" "$hook"; then
+    echo "⚠️  $hook already exists and was left alone. To add the guard check, put this line in it:"
+    echo "      python3 -I $guard_rel --check || exit 1"
+    return 0
+  fi
+  mkdir -p "$hooks_dir"
+  cat > "$hook" <<'EOF'
+#!/bin/sh
+# agentic-sdlc pre-commit: the guard's file checks (secrets, domain imports, Maestro flows) on the staged files.
+# No AI agent involved. Skip once with: git commit --no-verify
+command -v python3 >/dev/null 2>&1 || { echo "agentic-sdlc: python3 not found; pre-commit check skipped" >&2; exit 0; }
+for guard in .agents/hooks/scripts/pre-tool-guard.py .claude/hooks/scripts/pre-tool-guard.py .cursor/hooks/scripts/pre-tool-guard.py; do
+  if [ -f "$guard" ]; then
+    exec python3 -I "$guard" --check
+  fi
+done
+echo "agentic-sdlc: guard script not found (re-run install.sh); pre-commit check skipped" >&2
+exit 0
+EOF
+  chmod +x "$hook"
+  echo "✅ Installed git pre-commit check            -> $hook"
 }
 
 # Build artifacts (logcat, screenshots, UI dumps, issue reports) and secrets-adjacent caches must never be committed.
@@ -231,15 +336,34 @@ if [[ "$SCOPE" == "project" ]]; then
   BACKUP_BASE="$PROJECT_DIR"
   BACKUP_ROOT="$PROJECT_DIR/.agentic-install-backups/$STAMP"
 
-  if [[ "$TARGET" == "agy" || "$TARGET" == "all" ]]; then
-    install_into_dir "$PROJECT_DIR/.agents" "true" ".agents/skills"
-    echo "✅ Installed for Antigravity & Gemini CLI -> $PROJECT_DIR/.agents/ ($MODE)"
+  GUARD_REL=""
+  if [[ "$WANT_AGY" == "true" || "$WANT_CODEX" == "true" ]]; then
+    # Antigravity, Gemini CLI and Codex all read skills from .agents/; hooks.json is for Antigravity / Gemini only.
+    install_into_dir "$PROJECT_DIR/.agents" "$WANT_AGY" ".agents/skills"
+    GUARD_REL=".agents/hooks/scripts/pre-tool-guard.py"
+    if [[ "$WANT_AGY" == "true" ]]; then
+      echo "✅ Installed for Antigravity & Gemini CLI -> $PROJECT_DIR/.agents/ ($MODE)"
+    fi
+    if [[ "$WANT_CODEX" == "true" ]]; then
+      echo "✅ Installed for Codex                    -> $PROJECT_DIR/.agents/ ($MODE)"
+      add_agents_md_block "$PROJECT_DIR/AGENTS.md" ".agents"
+    fi
   fi
 
-  if [[ "$TARGET" == "claude" || "$TARGET" == "all" ]]; then
+  if [[ "$WANT_CLAUDE" == "true" ]]; then
     install_into_dir "$PROJECT_DIR/.claude" "false" ".claude/skills"
+    GUARD_REL="${GUARD_REL:-.claude/hooks/scripts/pre-tool-guard.py}"
     echo "✅ Installed for Claude Code              -> $PROJECT_DIR/.claude/ ($MODE)"
     claude_hooks_step "$PROJECT_DIR/.claude/settings.json"
+  fi
+
+  if [[ "$WANT_CURSOR" == "true" ]]; then
+    install_into_dir "$PROJECT_DIR/.cursor" "false" ".cursor/skills" "mdc"
+    GUARD_REL="${GUARD_REL:-.cursor/hooks/scripts/pre-tool-guard.py}"
+    echo "✅ Installed for Cursor                   -> $PROJECT_DIR/.cursor/ ($MODE; the rule is a copy)"
+  fi
+  if [[ "$WANT_CURSOR" == "true" || "$WANT_CODEX" == "true" ]]; then
+    echo "ℹ️  Cursor and Codex do not run the guard on agent actions. --git-hook checks files at commit time."
   fi
 
   mkdir -p "$PROJECT_DIR/scripts"
@@ -256,19 +380,36 @@ if [[ "$SCOPE" == "project" ]]; then
   if [[ "$UPDATE_GITIGNORE" == "true" ]]; then
     update_project_gitignore "$PROJECT_DIR"
   fi
+
+  if [[ "$GIT_HOOK" == "true" ]]; then
+    install_git_hook "$PROJECT_DIR" "$GUARD_REL"
+  fi
 elif [[ "$SCOPE" == "global" ]]; then
   BACKUP_BASE="$HOME"
   BACKUP_ROOT="$HOME/.agentic-install-backups/$STAMP"
 
-  if [[ "$TARGET" == "agy" || "$TARGET" == "all" ]]; then
+  if [[ "$WANT_AGY" == "true" ]]; then
     install_into_dir "$HOME/.gemini/config" "true" "$HOME/.gemini/config/skills"
     echo "✅ Installed globally for Antigravity & Gemini CLI -> $HOME/.gemini/config/ ($MODE)"
   fi
 
-  if [[ "$TARGET" == "claude" || "$TARGET" == "all" ]]; then
+  if [[ "$WANT_CLAUDE" == "true" ]]; then
     install_into_dir "$HOME/.claude" "false" "$HOME/.claude/skills"
     echo "✅ Installed globally for Claude Code              -> $HOME/.claude/ ($MODE)"
     claude_hooks_step "$HOME/.claude/settings.json" "--global"
+  fi
+
+  if [[ "$WANT_CURSOR" == "true" ]]; then
+    install_into_dir "$HOME/.cursor" "false" "$HOME/.cursor/skills" "mdc"
+    echo "✅ Installed globally for Cursor                   -> $HOME/.cursor/skills/ ($MODE)"
+    echo "ℹ️  Cursor reads no global rule files: paste $HOME/.cursor/rules/code-hygiene.mdc (without the --- header)"
+    echo "   into Cursor Settings > Rules > User Rules."
+  fi
+
+  if [[ "$WANT_CODEX" == "true" ]]; then
+    install_into_dir "$HOME/.agents" "false" "$HOME/.agents/skills"
+    echo "✅ Installed globally for Codex                    -> $HOME/.agents/ ($MODE)"
+    add_agents_md_block "$HOME/.codex/AGENTS.md" "$HOME/.agents"
   fi
 fi
 

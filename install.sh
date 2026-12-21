@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# install.sh — installer for android-agentic-sdlc (Antigravity, Gemini CLI, Claude Code)
+# install.sh — installer for agentic-sdlc (Antigravity, Gemini CLI, Claude Code)
 #
 # Usage:
-#   ./install.sh --project /path/to/android-app [--target agy|claude|all] [--symlink] [--register-hooks] [--no-gitignore]
+#   ./install.sh --project /path/to/repo [--stack android|backend|web] [--target agy|claude|all] [--symlink] [--register-hooks] [--no-gitignore]
 #   ./install.sh --global [--target agy|claude|all] [--symlink] [--register-hooks]
 #
 # Defaults are conservative:
@@ -19,6 +19,7 @@ SCOPE=""
 PROJECT_DIR=""
 REGISTER_HOOKS="false"
 UPDATE_GITIGNORE="true"
+STACK=""
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_ROOT=""
 BACKUP_BASE=""   # backups mirror each file's path relative to this (project dir or $HOME)
@@ -39,6 +40,8 @@ Options:
                       (project: <dir>/.claude/settings.json, global: ~/.claude/settings.json; backed up first).
                       Without it Claude Code does NOT run the guard — see README §4.2.
   --no-gitignore      --project only: do not append the artifact/secret ignore block to <dir>/.gitignore
+  --stack <name>      --project only: android (default), backend or web. Written to .agentic/project.json when
+                      that file is created; it tells the flow skills which build and test tools apply.
   -h, --help          Show this help message
 EOF
   exit 1
@@ -77,6 +80,11 @@ while [[ $# -gt 0 ]]; do
       UPDATE_GITIGNORE="false"
       shift
       ;;
+    --stack)
+      STACK="${2:-}"
+      [[ $# -ge 2 ]] || usage
+      shift 2
+      ;;
     -h|--help)
       usage
       ;;
@@ -94,6 +102,11 @@ fi
 case "$TARGET" in
   agy|claude|all) ;;
   *) echo "Error: --target must be agy, claude or all (got '$TARGET')."; exit 1 ;;
+esac
+
+case "$STACK" in
+  ""|android|backend|web) ;;
+  *) echo "Error: --stack must be android, backend or web (got '$STACK')."; exit 1 ;;
 esac
 
 # Replace $dst with a copy/symlink of $src. A differing existing file/dir is backed up, never deleted.
@@ -184,16 +197,17 @@ claude_hooks_step() {
 }
 
 # Build artifacts (logcat, screenshots, UI dumps, issue reports) and secrets-adjacent caches must never be committed.
-GITIGNORE_MARK="# >>> android-agentic-sdlc >>>"
+GITIGNORE_MARK="# >>> agentic-sdlc >>>"
+LEGACY_GITIGNORE_MARK="# >>> android-agentic-sdlc >>>"  # written by installs made before the rename
 update_project_gitignore() {
   local gi="$1/.gitignore"
-  if [[ -f "$gi" ]] && grep -qF "$GITIGNORE_MARK" "$gi"; then
+  if [[ -f "$gi" ]] && grep -qF -e "$GITIGNORE_MARK" -e "$LEGACY_GITIGNORE_MARK" "$gi"; then
     return 0
   fi
   {
     [[ -f "$gi" && -s "$gi" ]] && echo ""
     cat <<'EOF'
-# >>> android-agentic-sdlc >>>
+# >>> agentic-sdlc >>>
 # Test artifacts may contain logcat/screenshots/UI dumps with tokens or PII — keep them out of git.
 .maestro/**/e2e-runs/
 .maestro/**/issues/
@@ -201,7 +215,8 @@ update_project_gitignore() {
 .worktrees/
 .claude/figma-cache/
 .agentic-install-backups/
-# <<< android-agentic-sdlc <<<
+.agentic/runs/
+# <<< agentic-sdlc <<<
 EOF
   } >> "$gi"
   echo "📝 Appended artifact/secret ignore block to $gi"
@@ -234,8 +249,8 @@ if [[ "$SCOPE" == "project" ]]; then
 
   if [[ ! -e "$PROJECT_DIR/.agentic/project.json" ]]; then
     mkdir -p "$PROJECT_DIR/.agentic"
-    cp "$REPO_DIR/templates/project.example.json" "$PROJECT_DIR/.agentic/project.json"
-    echo "📝 Created $PROJECT_DIR/.agentic/project.json — fill in app_pkg, apk_glob and tasks (README §4.4)."
+    sed "s/\"stack\": \"\"/\"stack\": \"${STACK:-android}\"/" "$REPO_DIR/templates/project.example.json" > "$PROJECT_DIR/.agentic/project.json"
+    echo "📝 Created $PROJECT_DIR/.agentic/project.json (stack: ${STACK:-android}) — fill in tasks and, for Android, app_pkg and apk_glob (README §4.4)."
   fi
 
   if [[ "$UPDATE_GITIGNORE" == "true" ]]; then

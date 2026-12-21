@@ -62,7 +62,8 @@ def load_project_config(root: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def assemble_hint() -> str:
-    task = (load_project_config().get("tasks") or {}).get("assemble")
+    tasks = load_project_config().get("tasks") or {}
+    task = tasks.get("build") or tasks.get("assemble")
     return f"'{task}'" if task else "'./gradlew assembleDebug'"
 
 

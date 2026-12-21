@@ -137,6 +137,23 @@ class Installer(unittest.TestCase):
             self.assertEqual(json.loads(config.read_text()), {"app_pkg": "com.acme"})
             self.assertFalse((project / ".agentic-install-backups").exists(), "an unchanged reinstall must not back up")
 
+    def test_gitignore_block_is_written_once_and_a_pre_rename_block_counts(self):
+        run = lambda p: subprocess.run(["bash", str(ROOT / "install.sh"), "--project", str(p), "--target", "claude"],
+                                       capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as d:
+            project = pathlib.Path(d)
+            self.assertEqual(run(project).returncode, 0)
+            gi = (project / ".gitignore").read_text()
+            self.assertIn("# >>> agentic-sdlc >>>", gi)
+            self.assertEqual(run(project).returncode, 0)
+            self.assertEqual((project / ".gitignore").read_text(), gi, "a second install must not add the block again")
+        with tempfile.TemporaryDirectory() as d:
+            project = pathlib.Path(d)
+            legacy = "# >>> android-agentic-sdlc >>>\n.worktrees/\n# <<< android-agentic-sdlc <<<\n"
+            (project / ".gitignore").write_text(legacy)
+            self.assertEqual(run(project).returncode, 0)
+            self.assertEqual((project / ".gitignore").read_text(), legacy, "a block from before the rename is kept as is")
+
     def test_symlink_mode_leaves_sources_untouched(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(self.install(pathlib.Path(d), "--symlink").returncode, 0)

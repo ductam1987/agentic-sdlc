@@ -3,7 +3,8 @@
 pre-tool-guard.py — Zero-token PreToolUse mechanical guardrails for Mobile Agent Skills.
 
 Enforces hard rules before a tool executes:
-1. [domain-purity-guard] Blocks `import android.*` / `import androidx.*` inside `/domain/` Kotlin files.
+1. [domain-purity-guard] Blocks `import android.*` / `import androidx.*` inside `/domain/` Kotlin files, and the
+   imports a project lists under `domain_rules` in `.agentic/project.json` (any language).
 2. [maestro-static-gate] Blocks invalid Maestro YAML filenames, coordinate taps (`point:`), and missing assertions.
 3. [command-safety-guard] Blocks raw `maestro test` CLI calls (enforces `suite-runner.py`) and asks before
    destructive/outward commands (`git push`, `git reset --hard`, `git clean -f`, `adb uninstall`).
@@ -93,8 +94,24 @@ SENSITIVE_NAMES = {
     "gradle.properties.local",
     "newrelic.properties",
     "fabric.properties",
+    # not Android-specific: package registry / cloud / SSH credentials, iOS Firebase config
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "kubeconfig",
+    "credentials.json",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "googleservice-info.plist",
 }
-SENSITIVE_SUFFIXES = (".jks", ".keystore", ".p12", ".pfx", ".pem", ".key")
+SENSITIVE_SUFFIXES = (
+    ".jks", ".keystore", ".p12", ".pfx", ".pem", ".key",
+    ".tfvars", ".tfstate", ".tfstate.backup", ".mobileprovision", ".p8",
+)
+# A line that pulls in a module, in the languages a `domain_rules` entry may cover:
+# import / from / using / use / #include / require(...) / a bare quoted path inside a Go import block.
+IMPORT_LINE_RE = re.compile(r"^\s*(?:import|from|using|use|#include|export\b.*\bfrom)\b|\brequire\(|^\s*(?:[\w.]+\s+)?\"[^\"]+\"\s*$")
 ENV_FILE_RE = re.compile(r"^\.env(\..+)?$", re.IGNORECASE)
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
 # Per-project settings. `secret_paths` adds names the built-in list cannot know (see README).
@@ -149,13 +166,45 @@ def reply(decision: str, reason: str = "") -> None:
 
 
 @functools.lru_cache(maxsize=1)
-def project_secret_patterns() -> tuple[str, ...]:
+def project_config() -> dict:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     try:
-        patterns = json.loads((pathlib.Path(root) / PROJECT_CONFIG).read_text(encoding="utf-8"))["secret_paths"]
-        return tuple(p.strip().lower() for p in patterns if isinstance(p, str) and p.strip())
-    except (OSError, ValueError, KeyError, TypeError):
+        data = json.loads((pathlib.Path(root) / PROJECT_CONFIG).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def project_secret_patterns() -> tuple[str, ...]:
+    patterns = project_config().get("secret_paths")
+    if not isinstance(patterns, list):
         return ()
+    return tuple(p.strip().lower() for p in patterns if isinstance(p, str) and p.strip())
+
+
+def domain_rule_violation(norm_path: str, new_text: str) -> tuple[str, str] | None:
+    """(forbidden module, folder) when new text imports something a `domain_rules` entry bans for that folder.
+
+    An entry is {"path": "src/domain/", "forbid_imports": ["express", "org.springframework"]}. A name matches as a
+    whole module or as a prefix before `.` or `/`: `express` does not match `express-validator`.
+    """
+    rules = project_config().get("domain_rules")
+    if not isinstance(rules, list):
+        return None
+    import_lines = [line for line in new_text.splitlines() if IMPORT_LINE_RE.search(line)]
+    for rule in rules:
+        if not isinstance(rule, dict) or not isinstance(rule.get("path"), str) or not rule["path"].strip("/"):
+            continue
+        folder = "/" + rule["path"].strip("/") + "/"
+        if folder not in "/" + norm_path:
+            continue
+        for name in rule.get("forbid_imports") or []:
+            if not isinstance(name, str) or not name.strip():
+                continue
+            pattern = re.compile(r"(?<![\w.@/-])" + re.escape(name.strip().rstrip(".")) + r"(?![\w-])")
+            if any(pattern.search(line) for line in import_lines):
+                return name.strip(), rule["path"]
+    return None
 
 
 def matches_project_secret(norm_path: str, base: str) -> bool:
@@ -351,6 +400,14 @@ def check_file_access(tool_name: str, args: dict) -> None:
                 "[domain-purity-guard] Prohibited `import android.*` or `import androidx.*` detected in "
                 f"'{raw_path}'. Files inside `/domain/` must remain 100% pure Kotlin.",
             )
+
+    violation = domain_rule_violation(norm_path, new_text)
+    if violation:
+        reply(
+            "deny",
+            f"[domain-purity-guard] '{raw_path}' imports `{violation[0]}`, which `domain_rules` in {PROJECT_CONFIG} "
+            f"forbids under `{violation[1]}`. Keep this layer free of framework code.",
+        )
 
     # 2. Maestro Static Gate (for `test-author` skill)
     if "/.maestro/" in norm_path or norm_path.startswith(".maestro/"):

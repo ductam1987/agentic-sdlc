@@ -185,11 +185,11 @@ if [[ -f "$GRADLE_PROPS" ]]; then
     sed -i '' -e "s/^org\.gradle\.workers\.max=.*/org.gradle.workers.max=$WORKERS/" "$GRADLE_PROPS" 2>/dev/null || \
     sed -i -e "s/^org\.gradle\.workers\.max=.*/org.gradle.workers.max=$WORKERS/" "$GRADLE_PROPS"
   else
-    echo -e "\n# Android Agentic SDLC: RAM protection for parallel agents\norg.gradle.workers.max=$WORKERS" >> "$GRADLE_PROPS"
+    echo -e "\n# Agentic SDLC: RAM protection for parallel agents\norg.gradle.workers.max=$WORKERS" >> "$GRADLE_PROPS"
   fi
 else
   cat <<EOF > "$GRADLE_PROPS"
-# Android Agentic SDLC: RAM protection for parallel agents
+# Agentic SDLC: RAM protection for parallel agents
 org.gradle.workers.max=$WORKERS
 org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m
 EOF

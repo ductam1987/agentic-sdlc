@@ -120,7 +120,7 @@ def main() -> None:
 
     # 3. Symlink essential Android and Agent files
     print("\n🔗 Symlinking vital Android and Agent configs...")
-    for prop_name in ("local.properties", "keystore.properties", "secrets.properties", "local.defaults.properties"):
+    for prop_name in ("local.properties", "keystore.properties", "secrets.properties", "local.defaults.properties", ".env", ".env.local"):
         symlink_item(repo_root / prop_name, worktree_dir / prop_name, repo_root, worktree_dir)
 
     # Google Services JSON (root & modules)
@@ -136,10 +136,13 @@ def main() -> None:
         symlink_item(repo_root / name, worktree_dir / name, repo_root, worktree_dir)
 
     # 4. Limit Gradle max-workers to prevent Mac RAM exhaustion
-    print(f"\n⚡ Limiting Gradle workers to {args.workers} (Mac RAM protection)...")
     gradle_props = worktree_dir / "gradle.properties"
     worker_line = f"org.gradle.workers.max={args.workers}"
-    if gradle_props.exists() and is_tracked(gradle_props, worktree_dir):
+    is_gradle = any((worktree_dir / name).exists() for name in
+                    ("gradlew", "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "gradle.properties"))
+    if not is_gradle:
+        print("\nℹ️  Not a Gradle project: no gradle.properties written.")
+    elif gradle_props.exists() and is_tracked(gradle_props, worktree_dir):
         print(f"   ↪︎ gradle.properties is tracked, left unchanged. Pass `--max-workers={args.workers}` to ./gradlew instead.")
     elif gradle_props.exists():
         lines = gradle_props.read_text(encoding="utf-8").splitlines()
@@ -152,12 +155,12 @@ def main() -> None:
             else:
                 new_lines.append(line)
         if not found:
-            new_lines.extend(["", "# Android Agentic SDLC: RAM protection for parallel agents", worker_line])
+            new_lines.extend(["", "# Agentic SDLC: RAM protection for parallel agents", worker_line])
         gradle_props.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
         print(f"   🛡️ Set {worker_line} in gradle.properties")
     else:
         content = (
-            f"# Android Agentic SDLC: RAM protection for parallel agents\n"
+            f"# Agentic SDLC: RAM protection for parallel agents\n"
             f"{worker_line}\n"
             f"org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m\n"
         )
@@ -168,7 +171,8 @@ def main() -> None:
     print(f"✅ ANDROID WORKTREE READY: {worktree_dir}")
     print(f"   • Ticket:         {ticket}")
     print(f"   • Branch:         {branch}")
-    print(f"   • Gradle Workers: {args.workers}")
+    if is_gradle:
+        print(f"   • Gradle Workers: {args.workers}")
     print("   • Zero-Token init completed in <0.2s")
     print("=" * 70)
     print(f"👉 To begin work in this isolated workspace:")

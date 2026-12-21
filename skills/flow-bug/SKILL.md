@@ -13,6 +13,16 @@ skill or agent; read that skill when you reach it and do not restate it here.
 The user speaks at **3 gates**. Everything between gates runs without asking, except where a
 hard rule below says to ask.
 
+## Stack
+
+Read `stack` in `.agentic/project.json` first (empty = `android`).
+
+- **`android`:** follow this skill as written.
+- **Any other stack (`backend`, `web`, ...):** the phases, gates and state file stay the same; only the tools change.
+  - Build, unit tests, lint and end-to-end tests run through `python3 skills/test-runner/scripts/run-task.py build|unit_test|lint|e2e`. It runs `tasks.<name>` from the config and prints one line, plus the tail of the output on failure. A task that is not configured is reported as "not run"; never guess a command.
+  - Where this skill says "on device", prove with `tasks.e2e` instead: write the test in the project's own framework, next to the existing tests, one test per acceptance line, and run it with `run-task.py e2e`. Skip `test-author`, `suite-runner.py`, Maestro and every APK or emulator step.
+  - The fail-first reproduction, the negative control and the loop limit still apply.
+
 ## State — `plans/<TICKET>/flow-bug.md`
 
 Create on first run; read it first on every run. It is the resume point. Layout:

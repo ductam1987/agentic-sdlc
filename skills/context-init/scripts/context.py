@@ -31,7 +31,8 @@ BUDGETS_KB = {
 }
 TOTAL_KB = 30
 INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md", "GEMINI.md")
-EXCLUDE_MARK = "# android-agentic-sdlc: project context kept local"
+EXCLUDE_MARK = "# agentic-sdlc: project context kept local"
+LEGACY_EXCLUDE_MARK = "# android-agentic-sdlc: project context kept local"  # before the rename
 
 # These files are loaded into every session and may be committed, so a credential in them leaks twice.
 SECRET_ASSIGNMENT_RE = re.compile(
@@ -142,7 +143,7 @@ def cmd_exclude(root: pathlib.Path, paths: list[str]) -> int:
         with open(exclude, "a", encoding="utf-8") as handle:
             if current and not current.endswith("\n"):
                 handle.write("\n")
-            if EXCLUDE_MARK not in current:
+            if EXCLUDE_MARK not in current and LEGACY_EXCLUDE_MARK not in current:
                 handle.write(EXCLUDE_MARK + "\n")
             handle.write("\n".join(added) + "\n")
         print(f"added to {exclude.relative_to(root) if exclude.is_relative_to(root) else exclude}: {', '.join(added)}")

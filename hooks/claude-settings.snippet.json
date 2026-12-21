@@ -29,7 +29,13 @@
       "Read(**/*.jks)",
       "Read(**/*.keystore)",
       "Read(**/.env)",
-      "Read(**/.env.*)"
+      "Read(**/.env.*)",
+      "Read(**/.npmrc)",
+      "Read(**/.netrc)",
+      "Read(**/*.tfvars)",
+      "Read(**/*.tfstate)",
+      "Read(**/*.p8)",
+      "Read(**/*.mobileprovision)"
     ]
   }
 }

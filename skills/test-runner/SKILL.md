@@ -44,6 +44,18 @@ The unified test automation system for Android development and QC:
 
 ---
 
+## Not an Android project?
+
+Everything below drives an Android device. When `stack` in `.agentic/project.json` is anything other than `android` (or empty), use only this:
+
+```bash
+python3 skills/test-runner/scripts/run-task.py unit_test | lint | build | e2e [-- <extra args>]
+```
+
+It runs `tasks.<name>` from the config, writes the full output to `.agentic/runs/`, and prints `PASS` / `FAIL` with the tail of the log on failure. Exit 2 means the task is not configured: report it as "not run" and ask for the command. Exit 3 means the guard would not allow the configured command. Do not call the test tool directly to work around either.
+
+---
+
 ## 🛑 UNIVERSAL DEFAULT ENTRYPOINT — RUNNER-FIRST POLICY
 
 **RULE #1 (MANDATORY & NON-NEGOTIABLE):**

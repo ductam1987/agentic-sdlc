@@ -128,6 +128,15 @@ class LocalOnly(unittest.TestCase):
         context(self.root, "exclude")
         self.assertEqual((self.root / ".git/info/exclude").read_text(), exclude, "a second run must not add lines")
 
+    def test_exclude_marker_from_before_the_rename_is_not_repeated(self):
+        legacy = "# android-agentic-sdlc: project context kept local\n/notes/\n"
+        (self.root / ".git/info/exclude").write_text(legacy)
+        self.assertEqual(context(self.root, "exclude").returncode, 0)
+        exclude = (self.root / ".git/info/exclude").read_text()
+        self.assertTrue(exclude.startswith(legacy))
+        self.assertNotIn("# agentic-sdlc:", exclude)
+        self.assertIn("/CLAUDE.md\n", exclude)
+
     def test_backup_goes_inside_the_git_dir(self):
         proc = context(self.root, "backup", "CLAUDE.md", "memory-bank", "../outside")
         self.assertEqual(proc.returncode, 0, proc.stderr)

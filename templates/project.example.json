@@ -1,11 +1,14 @@
 {
+  "stack": "",
   "app_pkg": "",
   "splash_activity": "",
   "apk_glob": "",
   "tasks": {
-    "assemble": "",
+    "build": "",
     "unit_test": "",
-    "lint": ""
+    "lint": "",
+    "e2e": ""
   },
-  "secret_paths": []
+  "secret_paths": [],
+  "domain_rules": []
 }

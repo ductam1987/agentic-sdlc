@@ -59,8 +59,8 @@ If `tasks` in `.agentic/project.json` is empty, say so and fill it with the user
 
 ### Step 1: Gather facts (read-only)
 
-- The existing instruction file, `README*`, `settings.gradle*`, the module `build.gradle*` files (modules, flavors, build types, SDK and library versions), `.agentic/project.json`.
-- Directory structure; entry points (`AndroidManifest.xml` launcher activity, `Application` class, DI setup, navigation).
+- The existing instruction file, `README*`, `.agentic/project.json`, and the build manifests of the stack: `settings.gradle*` / `build.gradle*` (modules, flavors, build types), `package.json`, `pyproject.toml`, `go.mod`, `pom.xml`, `*.csproj`, `Package.swift`.
+- Directory structure and entry points: launcher activity and `Application` class on Android; server bootstrap, routes and DI setup on a backend; app root and router on the web.
 - `git log --oneline -20` and `git status`.
 - For "what depends on this": `python3 skills/guard-blast/scripts/cg.py callers|impact <symbol>` when CodeGraph is installed; otherwise Grep. The raw `codegraph` CLI and its MCP server stay off.
 - Existing tests and how they run. Run the unit-test task only if the user agrees; record the result, or "not run".

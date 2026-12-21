@@ -30,6 +30,21 @@ Do not cargo-cult layers. Add them when the complexity justifies the structure.
 
 ---
 
+## Other Languages
+
+The workflow below is written for Kotlin on Android. For another stack keep the four steps and the Approval Gate, and translate the terms:
+
+| Kotlin / Android | Elsewhere |
+|---|---|
+| No `android.*` / `androidx.*` in `domain/` | No web framework, ORM, UI or SDK import in the domain folder (Spring, Express, Django, React, UIKit ...) |
+| `UseCase` with `operator fun invoke` | One function or class per business action |
+| Sealed error types | The language's result or error type (union, enum, exception hierarchy) |
+| JVM-only unit tests | Unit tests that need no server, database, browser or simulator |
+
+Have the user list the banned imports once under `domain_rules` in `.agentic/project.json`; the guard then refuses them mechanically. Run the tests with `python3 skills/test-runner/scripts/run-task.py unit_test`.
+
+---
+
 ## 4-Step Execution Workflow
 
 ```mermaid

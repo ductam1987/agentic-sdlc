@@ -1,20 +1,20 @@
-# Android Agentic SDLC (`android-agentic-sdlc`) — Bộ Kỹ Năng AI Agent Thực Chiến Cho Android/Mobile
+# Agentic SDLC (`agentic-sdlc`) — Bộ Kỹ Năng AI Agent Thực Chiến Cho Fullstack (Android/Backend/Web, iOS đang phát triển)
 
-> 🌐 **Ngôn ngữ (Language):** [English (README.md)](./README.md) | **Tiếng Việt**  
+> 🌐 **Ngôn ngữ (Language):** [English](./README.md) | **Tiếng Việt** | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **Case Studies & Tư Duy Kiến Trúc:** [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md) | [English (OVERVIEW.md)](./OVERVIEW.md)
 
-> **Hệ thống điều phối kỹ thuật (Engineering Harness) chuẩn Production dành cho đội ngũ Android & Kotlin.**  
+> **Hệ thống điều phối kỹ thuật (Engineering Harness) chuẩn Production, không phụ thuộc ngôn ngữ lập trình, dành cho đội ngũ Fullstack — hiện hỗ trợ Android, Backend và Web, iOS đang được lên kế hoạch.** Android có bộ công cụ sâu nhất (Maestro chạy trên thiết bị); các stack khác cấu hình qua `.agentic/project.json` (§4.6).  
 > Kết hợp **11 Kỹ năng AI Agent theo vòng đời SDLC**, **1 Quy tắc nền luôn bật (`rules/code-hygiene.md`)**, và **1 Chốt chặn Hook cơ học (`hooks/hooks.json`)**—biến các trợ lý lập trình AI từ công cụ sinh code tự phát thành cộng sự phát triển phần mềm có kỷ luật, kiểm soát hồi quy tuyệt đối.
 
 ---
 
-## 1. Tại Sao Cần `android-agentic-sdlc`? (Tư Duy & Giá Trị Cốt Lõi)
+## 1. Tại Sao Cần `agentic-sdlc`? (Tư Duy & Giá Trị Cốt Lõi)
 
 Khi đưa các AI Agent thông thường vào dự án Android thực tế mà không có rào chắn chuyên biệt cho Mobile, chúng thường thất bại theo những kịch bản rất giống nhau: nhảy vào viết code ngay khi PRD còn mơ hồ, đẻ ra những PR dài hàng nghìn dòng không thể review, làm rò rỉ `import android.*` vào tầng Domain, tự ý sửa lan sang các file lân cận (scope creep), và đốt hàng trăm nghìn token khi chạy test UI.
 
-`android-agentic-sdlc` giải quyết tận gốc vấn đề này bằng cách thay thế việc "nhắc bài bằng prompt thủ công" bằng một **hệ thống kỹ thuật có tính tất định (deterministic SDLC system)**:
+`agentic-sdlc` giải quyết tận gốc vấn đề này bằng cách thay thế việc "nhắc bài bằng prompt thủ công" bằng một **hệ thống kỹ thuật có tính tất định (deterministic SDLC system)**:
 
-| Điểm Nghẽn Thực Tế | ❌ AI Agent Thông Thường (Tự Phát) | ✅ Với `android-agentic-sdlc` (Có Kỷ Luật) |
+| Điểm Nghẽn Thực Tế | ❌ AI Agent Thông Thường (Tự Phát) | ✅ Với `agentic-sdlc` (Có Kỷ Luật) |
 | :--- | :--- | :--- |
 | **Yêu cầu PRD/Figma mơ hồ** | Tự đoán mò các luồng ngoại lệ rồi nhảy vào code ngay, hoặc đẻ ra 4–5 file tài liệu rời rạc gây quá tải. | **`/plan-feature`** gom toàn bộ PRD/Figma về đúng 1 file `PLAN.md`, chuẩn hóa User Story theo Tam giác Dị thường kèm mẫu tin nhắn Slack hỏi PM/BE. |
 | **PR khổng lồ & Loãng ngữ cảnh** | Quét cả Epic trong 1 phiên chat, bị ảo giác (hallucination) và tạo ra PR dài hơn 2.000 dòng. | **`/plan-slicing`** áp dụng **Quy hoạch cuốn chiếu 3 tầng (JIT)** qua các phiên `/clear` độc lập—ép mỗi MR **$\le 300$ dòng code**. |
@@ -79,11 +79,11 @@ Chất lượng code là nguyên tắc bất biến, không phải bước tùy 
 
 ### 🔒 Tầng 2: Chốt Chặn Sự Kiện Trước Khi Gọi Công Cụ (`hooks/hooks.json` & `pre-tool-guard.py`) — *Kỷ Luật Cứng (Hard Gate)*
 LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python thì không. Chạy đồng bộ trong **<20ms** với **chi phí 0 token** ngay trước khi Agent gọi `write_file`, `edit_file` hoặc `run_command`:
-- **`[domain-purity-guard]`:** Từ chối ngay lập tức (`deny`) nếu AI cố tình ghi/sửa file `.kt` trong thư mục `/domain/` mà có chứa `import android.*` hoặc `import androidx.*`.
+- **`[domain-purity-guard]`:** Từ chối ngay lập tức (`deny`) nếu AI cố tình ghi/sửa file `.kt` trong thư mục `/domain/` mà có chứa `import android.*` hoặc `import androidx.*`. Với ngôn ngữ khác, khai báo thư mục và các module bị cấm trong `domain_rules` của `.agentic/project.json` (§4.6).
 - **`[maestro-static-gate]`:** Từ chối (`deny`) ngay lúc lưu file `.maestro/**/*.yaml` nếu đặt sai tên chuẩn `ac-NN-<slug>.yaml`, dùng tọa độ chạm cứng (`point: x, y`), hoặc quên viết câu lệnh `assertVisible`/`assertTrue`.
 - **`[command-safety-guard]`:** Từ chối (`deny`) lệnh chạy `maestro test` thô trên terminal (bắt buộc đi qua `suite-runner.py` để chống tràn token) và bật hộp thoại xác nhận bắt buộc (`force_ask`) với các lệnh nguy hiểm (`git reset --hard`, `git push --force`, `adb uninstall`).
 - **`[git-ownership-guard]`:** Chỉ bạn được tạo commit. Từ chối `git commit` và các lệnh tạo commit khác (`merge`, `cherry-pick`, `revert`, `am` không kèm `--no-commit`), hỏi xác nhận trước `git rebase` / `git pull`. Các skill kết thúc bằng báo cáo, nội dung commit đề xuất không có bất kỳ chữ ký AI nào, và lệnh để bạn tự chạy. Với `--register-hooks`, chữ ký commit/PR mặc định của Claude Code cũng bị tắt (`attribution` trong `settings.json`).
-- **`[secrets-guard]`:** Từ chối (`deny`) việc đọc/sửa `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, và hỏi xác nhận (`ask`) với mọi lệnh shell có nhắc tới các file này. `git push` luôn bị hỏi xác nhận.
+- **`[secrets-guard]`:** Từ chối (`deny`) việc đọc/sửa `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, cùng các credential phổ biến ở stack khác (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, khoá SSH riêng, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), và hỏi xác nhận (`ask`) với mọi lệnh shell có nhắc tới các file này. `git push` luôn bị hỏi xác nhận.
 - **`[agent-config-guard]`:** Hỏi xác nhận trước khi agent sửa những file điều khiển chính nó: `settings.json` / `settings.local.json`, `hooks.json`, danh sách MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), và rule, hook, script của skill đã cài dưới `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Thiếu lớp này, agent có thể tắt guard chỉ bằng một lần ghi file.
 - **`[global-change-guard]`:** Hỏi xác nhận trước `curl ... | sh` (chạy code tải về chưa ai đọc) và trước lệnh ghi `git config --global` / `--system` (ảnh hưởng mọi repo trên máy).
 - **`[multi-device-guard]`:** Từ chối ngay lập tức (`deny`, `<20ms`) nếu Agent gõ `./gradlew ... install...` khi có $\ge 2$ emulator/thiết bị bật mà không gắn `ANDROID_SERIAL`, ngăn Gradle bắn đè APK chéo giữa các phiên Agent đang chạy song song.
@@ -228,7 +228,7 @@ flowchart LR
 
 ### 4.2. Cài Đặt Tự Động Bằng 1 Lệnh (`install.sh` — Hỗ Trợ Antigravity, Gemini CLI & Claude Code)
 
-Clone bộ công cụ này về máy, sau đó chạy [`install.sh`](./install.sh) để copy (mặc định) hoặc `--symlink` toàn bộ 11 Skills, 1 Rule và 1 Hook vào dự án Android hoặc cài Global cho toàn máy. **Hãy review repo và pin một commit trước khi cài** — các file này điều khiển agent có quyền chạy lệnh shell:
+Clone bộ công cụ này về máy, sau đó chạy [`install.sh`](./install.sh) để copy (mặc định) hoặc `--symlink` toàn bộ 11 Skills, 1 Rule và 1 Hook vào dự án của bạn (bất kỳ stack nào) hoặc cài Global cho toàn máy. **Hãy review repo và pin một commit trước khi cài** — các file này điều khiển agent có quyền chạy lệnh shell:
 
 ```bash
 git clone https://github.com/ductam1987/agentic-sdlc.git
@@ -243,6 +243,9 @@ chmod +x install.sh
 
 # Hoặc chỉ cài cho Antigravity & Gemini CLI (.agents/)
 ./install.sh --project /duong/dan/toi/android-app --target agy
+
+# Repo backend hoặc web: ghi lại stack để các skill flow dùng run-task.py thay cho bộ chạy trên thiết bị (§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend
 
 # Hoặc chỉ cài cho Claude Code (.claude/)
 ./install.sh --project /duong/dan/toi/android-app --target claude
@@ -288,11 +291,12 @@ Claude Code chỉ nạp hook từ `settings.json` (khóa `hooks`). Hãy merge [`
 | `app_pkg` | `suite-runner.py` (reset, preflight). `--app-pkg` và `ANDROID_APP_PKG` được ưu tiên hơn. | `"com.acme.tracker"` |
 | `splash_activity` | `suite-runner.py` mở lại app giữa các flow | `".ui.SplashActivity"` |
 | `apk_glob` | `--install` chọn APK mới nhất khớp mẫu này, tính từ gốc dự án | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
-| `tasks.assemble` / `tasks.unit_test` / `tasks.lint` | Lệnh mà các skill chạy thay cho `./gradlew assembleDebug` / `testDebugUnitTest` / linter | `"./gradlew :mobile:assembleDevDebug"` |
+| `tasks.build` (hoặc `tasks.assemble`) / `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | Lệnh mà các skill chạy thay cho `./gradlew assembleDebug` / `testDebugUnitTest` / linter; `tasks.e2e` chỉ dùng ở stack ngoài Android | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | Guard, cộng thêm vào danh sách có sẵn. `name/` = thư mục đó ở bất kỳ đâu trong đường dẫn; còn lại là glob trên tên file | `["release_key/", "keyinfo.txt", "*.rtf"]` |
 
 - Không có `apk_glob`, `--install` sẽ dừng khi có APK debug của nhiều variant, vì bản mới nhất có thể trỏ production.
 - Guard hỏi lại trước khi agent sửa file này. Sửa bằng lệnh shell thì không phát hiện được.
+- `stack`, `tasks.build`, `tasks.e2e` và `domain_rules` được mô tả ở §4.6. `tasks.assemble` vẫn được đọc như lệnh build.
 - Skill được copy sẽ ghi đường dẫn script theo nơi cài (`.claude/skills/...`). Với `--symlink` tài liệu giữ đường dẫn của repo `skills/...`.
 
 ### 4.5. Ngữ cảnh dự án: file chỉ dẫn & memory bank (`/context-init`)
@@ -318,6 +322,47 @@ Các lựa chọn thiết kế (đều giữ thay đổi trong phạm vi dự á
 - **Kiểm tra bằng máy.** `python3 skills/context-init/scripts/context.py check` báo lỗi khi thiếu file, vượt giới hạn, có thứ trông như credential (chỉ in tên khóa, không in giá trị), có đường dẫn home tuyệt đối, còn sót placeholder của template, hoặc có từ được truyền qua `--forbid`.
 - **Backup không thể bị commit.** `context.py backup` chuyển file cũ vào `<git-dir>/agentic-backup/<timestamp>/`.
 - **Giới hạn.** Phần quét secret là dò theo mẫu, không phải bằng chứng. Nội dung do agent viết từ code nó đã đọc, nên bạn cần đọc lại một lần; script không biết một câu có đúng hay không.
+
+### 4.6. Stack khác ngoài Android (backend, web)
+
+Android là stack mà bộ công cụ này được xây cho, và là stack duy nhất có bộ chạy test trên thiết bị. Repo backend và web dùng được những phần không phụ thuộc thiết bị:
+
+| Phần | Android | Backend / web |
+|---|---|---|
+| Rule luôn bật, guard (commit, secret, cấu hình agent, thay đổi toàn máy) | ✅ | ✅ |
+| `plan-feature`, `plan-slicing`, `test-hunter`, `guard-blast`, `ship-mr`, `context-init` | ✅ | ✅ (ví dụ trong skill vẫn là Android) |
+| `flow-task`, `flow-bug` | ✅ trên thiết bị | ✅ dùng `tasks.e2e` thay cho các bước trên thiết bị |
+| `code-domain` | ✅ có tài liệu Kotlin | Quy trình áp dụng được; chưa có tài liệu riêng cho từng ngôn ngữ |
+| `test-author`, `suite-runner.py`, `device.py` (Maestro, adb) | ✅ | ❌ không dùng |
+| iOS | — | ❌ chưa hỗ trợ (chưa có bộ chạy trên simulator) |
+
+Khai báo trong `.agentic/project.json` (`install.sh --stack backend|web` ghi sẵn dòng đầu):
+
+```json
+{
+  "stack": "backend",
+  "tasks": {
+    "build": "npm run build",
+    "unit_test": "npm test --silent",
+    "lint": "npm run lint",
+    "e2e": "npm run test:e2e"
+  },
+  "secret_paths": ["config/production.yml"],
+  "domain_rules": [
+    { "path": "src/domain/", "forbid_imports": ["express", "@nestjs", "typeorm"] }
+  ]
+}
+```
+
+- **`stack`** cho `flow-task` / `flow-bug` biết dùng công cụ nào. Để trống nghĩa là `android`.
+- **`tasks.*`** được chạy qua một script duy nhất, bất kể công cụ build là gì (npm, pytest, go, mvn, gradle ...):
+  ```bash
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <tham số thêm>]
+  ```
+  Toàn bộ output ghi vào `.agentic/runs/<task>-<thời gian>.log`; agent chỉ thấy `PASS` / `FAIL` và 40 dòng cuối khi lỗi. Task để trống được báo là chưa cấu hình (mã thoát 2), không bao giờ tự đoán lệnh.
+- **Lệnh đã cấu hình phải qua guard trước.** Nếu guard sẽ từ chối hoặc hỏi lại (commit, push, file secret), `run-task.py` không chạy lệnh đó (mã thoát 3).
+- **`domain_rules`** giúp guard domain-purity dùng được cho mọi ngôn ngữ: lệnh ghi vào `path` mà import một module trong danh sách sẽ bị từ chối. Tên khớp nguyên module hoặc phần đầu trước dấu `.` hay `/` (`express` không khớp `express-validator`; `org.springframework` khớp `org.springframework.web`).
+- **Giới hạn.** Việc nhận diện import dựa trên mẫu dòng (`import`, `from`, `using`, `use`, `#include`, `require(`, đường dẫn trong ngoặc kép đứng một mình như trong khối import của Go); một dòng chỉ chứa tên module trong ngoặc kép có thể bị bắt nhầm, và import động thì không thấy được. Các file như `application.yml` hay `appsettings.json` không bị coi là secret vì thường chỉ chứa cấu hình thông thường; hãy tự thêm vào `secret_paths`.
 
 ---
 
@@ -524,7 +569,7 @@ Khi chạy 2 AI Agent độc lập cùng lúc trên 1 máy Mac (ví dụ: Agent 
 2. **Tràn RAM máy Mac (OOM Freeze):** Cả 2 Agent cùng gọi Gradle song song với số workers mặc định (thường bằng số core CPU, e.g. 10 workers $\times$ 2 = 20 Gradle workers) sẽ ngốn sạch 32GB/64GB RAM khiến macOS bị đứng hình (freeze).
 3. **Mất config sống còn khi dùng Git Worktree:** `git worktree add` chỉ checkout code được track; các file `.gitignore` sống còn (`local.properties`, `keystore.properties`, `google-services.json`, `.agents/`, `.claude/`) bị bỏ rơi khiến Gradle build lỗi thiếu SDK và Agent mất toàn bộ bộ skill/hook.
 
-`android-agentic-sdlc` giải quyết triệt để bài toán này bằng **Bộ ba cơ chế cô lập tự động (0-Token Isolation Trinity)**:
+`agentic-sdlc` giải quyết triệt để bài toán này bằng **Bộ ba cơ chế cô lập tự động (0-Token Isolation Trinity)**:
 
 ### 🛡️ 1. Script Khởi Tạo Worktree Chuẩn Android (`scripts/init-worktree.sh` — 0-Token, <0.2s)
 Tự động dựng workspace độc lập cho từng ticket mà không tốn bất kỳ 1 token LLM nào:
@@ -565,11 +610,12 @@ Nếu bất kỳ Agent nào vi phạm và gõ lệnh dạng `./gradlew ... insta
 ## 7. Cấu Trúc Thư Mục Repository
 
 ```text
-android-agentic-sdlc/
+agentic-sdlc/
 ├── OVERVIEW.md                   # Case study kiến trúc & nguồn gốc ra đời (Tiếng Anh)
 ├── OVERVIEW_VI.md                # Case study kiến trúc & nguồn gốc ra đời (Tiếng Việt)
 ├── README.md                     # Hướng dẫn sử dụng & 3 chuỗi kết hợp (Tiếng Anh)
 ├── README_VI.md                  # Hướng dẫn sử dụng & 3 chuỗi kết hợp (Tiếng Việt)
+├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Hướng dẫn sử dụng (Tiếng Trung, Nhật, Hàn, Pháp, Đức)
 ├── install.sh                    # Script cài đặt 1 chạm cho Antigravity, Gemini CLI & Claude Code
 ├── scripts/
 │   ├── init-worktree.sh          # Script khởi tạo Android Worktree chuẩn, 0-token (<0.2s)
@@ -580,7 +626,8 @@ android-agentic-sdlc/
 │   ├── test_codegraph.py         # Unit test cho wrapper CodeGraph và luật guard
 │   ├── test_commit_policy.py     # Unit test cho chính sách không tự commit / không ghi attribution
 │   ├── test_project_config.py    # Unit test cho .agentic/project.json, đường dẫn sau khi cài và bộ khởi tạo worktree
-│   └── test_context.py           # Unit test cho bộ kiểm tra ngữ cảnh và hai guard agent-config / global-change
+│   ├── test_context.py           # Unit test cho bộ kiểm tra ngữ cảnh và hai guard agent-config / global-change
+│   └── test_stacks.py            # Unit test cho stack ngoài Android: secret, domain_rules, run-task.py
 ├── hooks/
 │   ├── hooks.json                # Cấu hình PreToolUse hook cho Antigravity / Gemini CLI
 │   ├── claude-settings.snippet.json  # Cùng hook + deny-list theo schema settings.json của Claude Code
@@ -599,6 +646,7 @@ android-agentic-sdlc/
     │   └── scripts/cg.py         # Wrapper CodeGraph (chỉ in tên và số dòng)
     ├── test-author/              # Bộ tạo & kiểm tra tĩnh kịch bản test Maestro YAML
     ├── test-runner/              # Bộ chạy test trên thiết bị & stream terminal
+    │   └── scripts/run-task.py   # Chạy tasks.build / unit_test / lint / e2e cho mọi stack, output lưu vào log
     ├── flow-bug/                 # Nhạc trưởng điều phối sửa bug khép kín
     ├── flow-task/                # Nhạc trưởng điều phối task tính năng lẻ (không cần CONTRACT.md)
     ├── ship-mr/                  # Kiểm toán diff & viết mô tả Merge Request

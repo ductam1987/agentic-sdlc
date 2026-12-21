@@ -1,4 +1,4 @@
-# Tổng Quan Kiến Trúc & Case Study Chi Tiết: Android Agentic SDLC (`android-agentic-sdlc`)
+# Tổng Quan Kiến Trúc & Case Study Chi Tiết: Agentic SDLC (`agentic-sdlc`)
 
 ## 1. Mở Đầu
 

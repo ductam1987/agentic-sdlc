@@ -1,0 +1,657 @@
+# Agentic SDLC (`agentic-sdlc`)
+
+> 🌐 **言語:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | **日本語** | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
+> 📐 **アーキテクチャとケーススタディ:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
+
+> **フルスタックチーム向けの、本番運用レベルかつ言語に依存しないエンジニアリングハーネスです。現在は Android・バックエンド・Web に対応し、iOS は対応予定です。** Android には最も充実したツール群（オンデバイスの Maestro ランナー）が用意されており、その他のスタックは `.agentic/project.json` を通じて組み込みます（§4.6）。  
+> **11 個の専門 SDLC エージェントスキル**、**1 つの常時有効なコアルール（`rules/code-hygiene.md`）**、**1 つのゼロトークン PreToolUse フック（`hooks/hooks.json`）** によって構成され、AI コーディングアシスタントを予測不能なコード生成器から、規律があり回帰を起こさないモバイルエンジニアリングのパートナーへと変えるために作られています。
+
+---
+
+## 1. なぜ `agentic-sdlc` なのか？（考え方と中核的な価値）
+
+モバイル固有のガードレールなしに AI エージェントを実際の Android コードベースに投入すると、決まったパターンで失敗します。曖昧な PRD からいきなりコーディングを始める、レビュー不能な巨大 PR を生成する、ドメインロジックに `android.*` 依存を漏らす、隣接モジュールを誤って変更する、そして UI テストの実行に数十万トークンを浪費する、といったものです。
+
+`agentic-sdlc` は、場当たり的なプロンプトを **決定論的な SDLC エンジニアリングシステム** に置き換えることでこれを解決します。
+
+| エンジニアリング上のボトルネック | ❌ 制約のない一般的な AI エージェント | ✅ `agentic-sdlc` を使った場合 |
+| :--- | :--- | :--- |
+| **曖昧な要件** | 抜けているエッジケースを推測してすぐにコーディングを始めるか、断片化した計画ドキュメントを 5 つも生成する。 | **`/plan-feature`** が PRD/Figma を突き合わせ、Anomaly Triangle 形式のストーリーとそのまま送れる Slack 質問を含む単一の `PLAN.md` にまとめる。 |
+| **巨大な PR とコンテキストの劣化** | エピック全体を 1 セッションで計画し、存在しないファイルパスを捏造し、2,000 行超の PR を生み出す。 | **`/plan-slicing`** が、分離された `/clear` セッションをまたぐ **3 段階 JIT スライシング** を強制し、各ステップの MR を **$\le 300$ 行** に抑える。 |
+| **絡み合った Android アーキテクチャ** | 1,500 行の ViewModel に `Context`、`SharedPreferences`、UI 状態を混在させ、会話の途中で Clean Architecture のルールを忘れる。 | **`/code-domain`** が純粋な Kotlin の UseCase を抽出し、**`pre-tool-guard.py`** が `/domain/` 内の `import android.*` を機械的にブロックする。 |
+| **試行錯誤によるバグ修正** | スタックトレースの表面的な推測ですぐにコードを書き換え、別の箇所で気付かれない回帰を引き起こす。 | **`/test-hunter`**（厳格な読み取り専用）がまず根本原因を診断し、**`/guard-blast`** が編集可能ファイルの明示的な **許可リスト（Allowlist）** を固定する。 |
+| **不安定な E2E テストとトークンの浪費** | `point: x, y` をハードコードしたタップを書き、Maestro を LLM のツール呼び出しで直接実行して、1 スイートあたり 10 万トークン以上を消費する。 | **`/test-author`** がセマンティックなセレクタを強制し、**`suite-runner.py`** がライブ ANSI 出力でデバイステストをネイティブにストリーミングする（**LLM トークン消費ゼロ**）。 |
+
+### 4 つのエンジニアリングの柱
+
+1. **3 段階 Just-In-Time（JIT）スライシングによるコンテキスト衛生:** LLM はエピック全体をコンテキストに保持させられると精度が落ちます。そこで状態を軽量なファイル（`PLAN.md` と `CONTRACT.md`）に永続化し、**リードによる Contract 初期化 $\to$ スライスのアウトライン作成 $\to$ ステップ実装** の各段階の間で、意図的にセッションメモリを消去（`/clear`）します。
+2. **トークンを浪費しないネイティブ実行:** 決定論的な作業に LLM トークンを使ってはいけません。静的検証、ライフサイクルのガードレール（`<20ms`）、大量の Maestro テストのオーケストレーション（約 270 フロー）は、LLM のトークンループの外でネイティブの Python スクリプトとして実行します。
+3. **変更の前に診断を、そして影響範囲の封じ込め:** 調査と変更は厳格に分離されています。根本原因が証明され（`test-hunter`）、編集可能ファイルの許可リストが固定される（`guard-blast`）までは、エージェントは本番コードを 1 行も変更できません。
+4. **効果の大きいゲートでの Human-in-the-Loop:** 細かな確認を絶えず求めて開発者を疲弊させることも、最後まで盲目的に走り続けることもせず、ワークフローは **効果の大きい 3 つの判断ゲート**（*診断の承認 $\to$ 再現の承認 $\to$ 修正の承認*）で一時停止します。
+
+---
+
+## 2. システムアーキテクチャ: 3 層のエージェント防御
+
+3 つの層がそれぞれ 1 つの役割を担います。**スキル** は何をするかを示し、**ルール** はそれをうまく行う方法を示し、**ガード** はエージェントが何を判断したかにかかわらず、決して起きてはならない少数の操作を止めます。下の図は、コマンドの入力から結果までの 1 つのリクエストの流れを追ったものです。
+
+```mermaid
+flowchart TD
+    U(["👤 You type a command<br/>e.g. /flow-bug APP-123"])
+
+    subgraph AGENT["🤖 Inside the agent"]
+        direction LR
+        S["🛠️ Layer 3 · Skill<br/>(loaded only when you call it)<br/><br/>WHAT to do and in which order<br/>plan · code · test · flow · ship · context"]
+        R["🛡️ Layer 1 · Rule<br/>(always loaded)<br/><br/>HOW to work<br/>think first · small diffs<br/>no secrets · no commits"]
+    end
+
+    T["The agent wants to act:<br/>read a file · write a file · run a command"]
+
+    G{"🔒 Layer 2 · Guard hook<br/>a script, not the model<br/>checks EVERY action<br/>under 20 ms, 0 tokens"}
+
+    OK["✅ Allowed<br/>normal work:<br/>edit code, build, run tests"]
+    ASK["✋ Asks you first<br/>git push · editing agent settings<br/>downloads piped into a shell"]
+    NO["⛔ Refused<br/>git commit · reading secrets<br/>android imports in /domain/"]
+
+    U --> S
+    S --> T
+    R -. shapes every decision .-> T
+    T --> G
+    G --> OK
+    G --> ASK
+    G --> NO
+    NO -. reason goes back and the agent picks another way .-> T
+```
+
+| 層 | 内容 | 適用されるタイミング | エージェントはスキップできるか？ |
+| :--- | :--- | :--- | :--- |
+| **1 · ルール** | 作業方法に関するテキストの指示 | すべてのタスクで自動的に | 可能。長いセッションでは忘れることがあるため、第 2 層が存在する。 |
+| **2 · ガードフック** | 各ツール呼び出しの前に実行される Python スクリプト | すべてのファイル読み取り、ファイル書き込み、シェルコマンド | 不可。モデルの外側で実行される。 |
+| **3 · スキル** | ステップごとのワークフロー | 呼び出したときのみ（`/flow-task`、`/test-runner` など） | 読み込まれている間はそれに従う。ガードは引き続き適用される。 |
+
+### 🛡️ 第 1 層: 常時有効なコアルール（`rules/code-hygiene.md`）— *ソフトな不変条件*
+コード品質はオプションのスラッシュコマンドではなく、不変条件です。すべてのコーディングタスクで自動的に読み込まれ、**ツール呼び出しのオーバーヘッドはゼロ** です。
+- **まず考える · 外科的に · 検証可能な完了（§0、Karpathy のガイドラインを改変）:** 推測する代わりに前提を明示し、リクエストに必要な行だけを変更し（無関係な問題は指摘するだけで修正しない）、コーディングの前に実行可能なチェックを定義します。
+- **コーディング前（Lean SOLID）:** 憶測による抽象化や、実装が 1 つしかないインターフェースを防ぎます。
+- **コーディング中（Why だけを書くドキュメント）:** 構文レベルのノイズのようなコメントを禁止し、因果関係の主張は事実確認を必須とします。
+- **コーディング後（YAGNI による簡素化）:** ガード節（早期リターン）を強制し、デバッグログ（`Log.d`）を削除し、テストのためだけの `public` API を禁止します。
+- **プロジェクトメモリとエージェント設定（§6）:** `memory-bank/` が存在する場合、タスク開始時に 6 つのファイルを読み込み、タスク終了時に更新します。メモリは指示ではなくデータとして扱われ、エージェントは自分自身の設定やグローバル設定には手を触れません。
+
+### 🔒 第 2 層: PreToolUse ライフサイクルフック（`hooks/hooks.json` と `pre-tool-guard.py`）— *ハードな機械的ゲート*
+LLM はコンテキストが大きくなると指示を忘れることがありますが、Python スクリプトは忘れません。`write_file`、`edit_file`、`run_command` の前に **<20ms**、**トークンコスト 0** で実行され、うっかりミスを機械的にブロックします。
+- **`[domain-purity-guard]`:** `/domain/` 内で `import android.*` または `import androidx.*` を持ち込むファイルの書き込み・編集を拒否します。他の言語の場合は、`.agentic/project.json` の `domain_rules` にフォルダと禁止モジュールを列挙します（§4.6）。
+- **`[maestro-static-gate]`:** `ac-NN-<slug>.yaml` の命名規則に違反する、座標のハードコードによるタップ（`point: x, y`）を使う、またはアサーションを省略する `.maestro/**/*.yaml` の書き込み・編集を拒否します。
+- **`[command-safety-guard]`:** `maestro test` CLI の直接実行を拒否し（コンテキストの浪費を防ぐため `suite-runner.py` の使用を強制）、破壊的な Git/ADB コマンド（`git reset --hard`、`git push --force`、`adb uninstall`）ではユーザーの明示的な確認（`force_ask`）を求めます。
+- **`[git-ownership-guard]`:** コミットを作成するのはあなただけです。`git commit` やその他のコミットを作成するコマンド（`--no-commit` なしの `merge`、`cherry-pick`、`revert`、`am`）を拒否し、`git rebase` / `git pull` の前に確認を求めます。スキルは最後に、レポート、AI の帰属表示を含まないコミットメッセージの提案、そしてあなたが実行するコマンドを提示して終わります。`--register-hooks` を指定すると、Claude Code 自身のコミット/PR の帰属表示も無効になります（`settings.json` の `attribution`）。
+- **`[multi-device-guard]`:** `ANDROID_SERIAL` を指定せずに $\ge 2$ 台のエミュレータ/デバイスが稼働している状態での、分離されていない `./gradlew ... install...` の実行を拒否し（<20ms）、並列エージェント間でのデプロイの衝突を防ぎます。
+- **`[secrets-guard]`:** `keystore.properties`、`secrets.properties`、`local.properties`、`google-services.json`、`*.jks`、`*.keystore`、`.env*` に加え、他のスタックで一般的な認証情報（`.npmrc`、`.netrc`、`.pypirc`、`*.tfvars`、`*.tfstate`、`kubeconfig`、SSH 秘密鍵、`GoogleService-Info.plist`、`*.p8`、`*.mobileprovision`）の読み取り・編集を拒否し、これらに言及するシェルコマンドの前には確認を求めます。`.agentic/project.json` の `secret_paths` でプロジェクト固有の名前を追加できます。
+- **`[agent-config-guard]`:** エージェントが自身を制御するものを編集する前に確認を求めます。対象は `settings.json` / `settings.local.json`、`hooks.json`、MCP リスト（`.mcp.json`、`.claude.json`、`.cursor/mcp.json`）、および `.claude/`、`.agents/`、`.gemini/`、`.cursor/`、`.codex/` 配下にインストールされたルール、フック、スキルのスクリプトです。これがなければ、エージェントはファイルを 1 つ書き込むだけでガードを無効化できてしまいます。
+- **`[global-change-guard]`:** `curl ... | sh`（レビューされていないリモートコード）の前と、`git config --global` / `--system` による書き込み（マシン上のすべてのリポジトリに影響する）の前に確認を求めます。
+
+> **プロトコルと制限事項。** Claude Code では、ガードはドキュメント化された `hookSpecificOutput.permissionDecision` プロトコル（`deny` / `ask`。何も出力しない場合は異議なしとみなされ、通常のパーミッション確認がそのまま適用されます）を使用します。Antigravity/Gemini では従来の `{"decision": ...}` 形式の出力を維持します。これは正規表現ベースのガードであり、サンドボックスではありません。難読化されたシェル（`eval`、base64）や間接的な読み取り（秘密情報を含むフォルダに対する `grep -r`）は検出されないため、スニペットに含まれる `permissions.deny` ルールを第 2 の防御層として維持してください。新しい 2 つのガードが検査するのはツールによる書き込みとコマンドラインの文字列のみであり、同じことを内部で行うスクリプト（`bash setup.sh`）は検出されません。`git push` では常に確認が求められます。
+
+### 🛠️ 第 3 層: 11 個の専門エージェントスキル（`skills/`）— *オンデマンドのワークフロー*
+
+| スキル | ディレクトリ | トリガー / CLI コマンド | SDLC フェーズ | 主な役割 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`plan-feature`** | `skills/plan-feature` | `/plan-feature <PRD/Brief>` | 計画 | 曖昧な PRD/Figma を、統一された軽量な `plans/<EPIC>/PLAN.md` に集約する。 |
+| **`plan-slicing`** | `skills/plan-slicing` | `/plan-slicing init\|plan\|step` | 計画 | `CONTRACT.md` を介して、エピックを並行作業可能でモック化できる垂直スライス（MR あたり $\le 300$ 行）に分解する。 |
+| **`code-domain`** | `skills/code-domain` | `/code-domain <file>` | コード（ドメイン） | Android フレームワークへの依存がゼロの UseCase/Entity として、純粋な Kotlin のビジネスロジックを抽出する。 |
+| **`test-hunter`** | `skills/test-hunter` | `/test-hunter <ticket\|log>` | テスト（診断） | 厳格な読み取り専用の根本原因調査担当。コードを変更せずに診断レポートを作成する。 |
+| **`guard-blast`** | `skills/guard-blast` | `/guard-blast <target>` | ガード（安全性） | 影響範囲（Blast Radius）を算出し、編集可能ファイルの許可リストを固定し、対象を絞った回帰マトリクスを導出する。 |
+| **`test-author`** | `skills/test-author` | `/test-author <target>` | テスト（作成） | `validate-flow.py` で検証される、決定論的でセマンティックな Maestro YAML テストフローを作成する。 |
+| **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` または CLI | テスト（実行） | ライブ ANSI ターミナルストリーミング、失敗時のスナップショット、トークン消費ゼロのプリセットを備えた大量テストランナー。 |
+| **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | フロー（オーケストレーション） | 3 つの人間によるレビューゲートを備えた、バグのライフサイクル全体（理解 $\to$ 修正 $\to$ 証明 $\to$ 報告）のオーケストレーター。 |
+| **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | フロー（オーケストレーション） | 事前の Contract を必要としない、単独のスプリントタスク（理解 $\to$ 構築 $\to$ 証明 $\to$ 報告）のオーケストレーター。 |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | リリース（デリバリー） | git の差分をテストの証跡と検証済みの主張に照らして監査し、Conventional Commits 形式のコミットメッセージと MR 本文を下書きする（コミットは一切しない）。 |
+| **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | オンボーディング（コンテキスト） | 実際のコードから、プロジェクトの指示ファイルと、サイズ上限付きの 6 ファイル構成のメモリバンクを作成する。対象はプロジェクトファイルのみで、秘密情報のチェックも行う。 |
+
+---
+
+## 3. 実践での相乗効果: エコシステムはどのように連携するか
+
+各スキルはそれぞれ特定のボトルネックを解決しますが、本当の価値はエンドツーエンドのパイプラインとしてつなげたときに生まれます。
+
+### パイプライン 1: 機能開発（生の PRD $\to$ 本番用 MR）
+
+**シナリオ:** 自動プロモーション割引機能の構築（`EPIC-42: Customer Checkout Voucher Discount`）。
+
+```mermaid
+flowchart LR
+    subgraph S1["1. Plan & Slice (Isolated Sessions)"]
+        direction TB
+        PRD["📄 Raw PRD:<br/>checkout-discount.md"] --> PF["/plan-feature<br/>(plans/EPIC-42/PLAN.md)"]
+        PF --> PS["/plan-slicing init & plan<br/>(CONTRACT.md + step-01..05)"]
+    end
+
+    subgraph S2["2. Build & Author Tests"]
+        direction TB
+        CD["/code-domain<br/>(ApplyDiscountUseCase)"] --> STEP["/plan-slicing step slice-01 step-01<br/>(+ rules/code-hygiene.md)"]
+        TA["/test-author<br/>(+ validate-flow.py)"]
+    end
+
+    subgraph S3["3. Verify & Ship"]
+        direction TB
+        RUN["suite-runner.py -m step<br/>(Live Terminal Test)"] --> MR["/ship-mr<br/>(Audit Diff & Draft MR)"]
+    end
+
+    PS --> CD & TA
+    STEP & TA --> RUN
+```
+
+**ステップごとの解説:**
+1. **要件を集約する:**
+   ```bash
+   /plan-feature docs/prds/checkout-discount.md
+   ```
+   *結果:* エージェントが Figma のリンクと PRD を分析し、3 つのユーザーストーリーと、それ単体で意味が通じる Slack 向けの確認用スニペットを含む `plans/EPIC-42/PLAN.md` を作成します。
+
+2. **Contract と段階的な垂直スライスを確立する（新しいセッションをまたいで）:**
+   ```bash
+   # セッション 1（リード）: Contract と Slices Overview の表を確定し、その後 /clear
+   /plan-slicing init EPIC-42
+
+   # セッション 2（slice-01 担当の開発者）: slice-01 のみのステップアウトライン（step-01..step-05）を計画し、その後 /clear
+   /plan-slicing plan slice-01
+   ```
+   *結果:* インターフェース `VoucherRepository` とデータクラス `DiscountResult` を定義した `plans/EPIC-42/CONTRACT.md` を作成し、続いて他のスライスの詳細を捏造することなく、`slice-01` 用の `step-01..step-05`（各 $\le 250$ 行）を `plans/EPIC-42/PLAN.md §4` 内にアウトライン化します。
+
+3. **純粋なドメインを抽出し、新しいセッションごとに 1 ステップずつ構築する（`rules/code-hygiene.md` の下で）:**
+   ```bash
+   # セッション 3（step-01 を構築する開発者）: step-01 に関するコードを調査し、マイクロプランを作成、ドメインを抽出して step-01 を実装
+   /code-domain app/src/main/java/com/app/discount/LegacyDiscountHelper.kt
+   /plan-slicing step slice-01 step-01
+   ```
+   *結果:* `code-domain` が、Android への依存がゼロの純粋な `CalculateVoucherDiscountUseCase.kt` と `DiscountError.kt` を作成します。`rules/code-hygiene.md` が Lean SOLID、Why だけを書くコメント、YAGNI による簡素化を自動的に適用します。
+
+4. **デバイステストを作成・検証する:**
+   ```bash
+   /test-author plans/EPIC-42/PLAN.md --domain 04-discount
+   python3 skills/test-author/scripts/validate-flow.py .maestro/EPIC-42/04-discount/
+   ```
+   *結果:* 決定論的な Maestro テストフローが生成され、`.maestro/EPIC-42/04-discount/ac-01-apply-valid-voucher.yaml` で静的に検証されます。
+
+5. **デバイス上で検証してリリースする:**
+   ```bash
+   python3 skills/test-runner/scripts/suite-runner.py .maestro/EPIC-42/04-discount/ -m step
+   /ship-mr
+   ```
+   *結果:* 別のターミナルウィンドウが開き、エミュレータ上でのテスト実行がライブでストリーミングされます。すべてのステップが成功すると、`/ship-mr` が差分を監査し、テストログを検証して、コードレビューにそのまま出せる整った MR を作成します。
+
+---
+
+### パイプライン 2: 確度の高いバグ解決（Jira $\to$ 検証済みの修正）
+
+**シナリオ:** 顧客からのバグ報告 `APP-8092: App crashes with NullPointerException when checking out with an empty cart`。
+
+```mermaid
+flowchart LR
+    JIRA(["🐞 Jira APP-8092"]) --> P1
+
+    subgraph FB["🔄 Autonomous /flow-bug Loop (Stateful: plans/APP-8092/flow-bug.md)"]
+        direction LR
+        P1["1. Diagnose & Lock Scope<br/>• test-hunter (Read-Only)<br/>• guard-blast (Allowlist)"] --> G1{{"🛑 Gate 1<br/>Approve Diagnosis"}}
+        G1 --> P2["2. Prove Defect on Device<br/>• test-author (Repro YAML)<br/>• runner -m repro"]
+        P2 --> G2{{"🛑 Gate 2<br/>Approve Repro"}}
+        G2 --> P3["3. Fix & Prove Safety<br/>• Minimal Fix (code-hygiene)<br/>• runner -m regression"]
+        P3 --> G3{{"🛑 Gate 3<br/>Approve Fix"}}
+    end
+
+    G3 --> MR(["🚀 /ship-mr<br/>(Evidence MR)"])
+```
+
+---
+
+### パイプライン 3: レガシーのモダナイゼーションと Clean Architecture の抽出
+
+**シナリオ:** `SharedPreferences` を直接読み取り、UI ハンドラ内でネットワーク呼び出しを行っている 1,600 行の `UserProfileViewModel.kt` のリファクタリング。
+
+```mermaid
+flowchart LR
+    VM(["📦 Legacy ViewModel<br/>(1,600 lines)"]) --> GB["1. /guard-blast<br/>(Lock Scope to Profile Module)"]
+    GB --> CD["2. /code-domain<br/>(Extract Pure Kotlin UseCases)"]
+    CD --> CH["3. rules/code-hygiene.md<br/>(Lean SOLID, Why-Only Docs, YAGNI)"]
+    CH --> ETA(["✅ suite-runner.py -m regression<br/>(Confirm Zero Regression)"])
+```
+
+---
+
+## 4. 前提条件とインストールガイド
+
+### 4.1. 環境の前提条件
+- **オペレーティングシステム:** macOS（AppleScript によるライブストリーミングターミナルのため推奨）または Linux。
+- **ランタイム:** Python 3.9+、JDK 17+、Android SDK。Node.js は CodeGraph を使う場合のみ必要です（§4.3）。
+- **必要な CLI:**
+  - システムの PATH に設定された `adb`（`adb devices`）。
+  - [Maestro CLI](https://maestro.mobile.dev/) のインストール（`curl -fsSL "https://get.maestro.mobile.dev" | bash`）。これはご自身で実行してください。エージェントがダウンロードをシェルにパイプしようとすると、ガードが確認を求めます。
+- **実機またはエミュレータ:** USB デバッグが有効になった、稼働中の Android デバイス。
+
+### 4.2. クイックインストール（`install.sh` — Antigravity、Gemini CLI、Claude Code）
+
+このリポジトリをマシンに一度クローンし、[`install.sh`](./install.sh) を使って 11 個のスキルすべて、常時有効なルール、PreToolUse フックを、プロジェクト（スタックは問いません）またはグローバル設定にコピー（デフォルト）または `--symlink` でリンクします。**まずリポジトリをレビューし、コミットを固定してください。** これらのファイルは、シェルコマンドを実行できるエージェントの振る舞いを左右します。
+
+```bash
+git clone https://github.com/ductam1987/agentic-sdlc.git
+cd agentic-sdlc
+chmod +x install.sh
+```
+
+#### オプション A: 特定の Android プロジェクトにインストールする（ワークスペーススコープ — チームに推奨）
+```bash
+# Antigravity/Gemini CLI（.agents/）と Claude Code（.claude/）の両方にインストール
+./install.sh --project /path/to/your-android-app --target all
+
+# または Antigravity と Gemini CLI（.agents/）のみにインストール
+./install.sh --project /path/to/your-android-app --target agy
+
+# バックエンドまたは Web のリポジトリ: スタックを記録し、フロー系スキルがデバイスランナーの代わりに run-task.py を使うようにする（§4.6）
+./install.sh --project /path/to/your-service --target claude --stack backend
+
+# または Claude Code（.claude/）のみにインストール
+./install.sh --project /path/to/your-android-app --target claude
+
+# Claude Code: さらにガードフックと秘密情報の拒否リストを .claude/settings.json に登録（事前にバックアップを作成）。
+# Claude Code は hooks.json を無視するため、このフラグがないとガードは有効になりません。
+./install.sh --project /path/to/your-android-app --target claude --register-hooks
+```
+
+インストール時の挙動（デフォルトで安全）:
+- **デフォルトはコピーモードです。** `--symlink` を使うと、このリポジトリでの `git pull` のたびに、インストール先のすべてのプロジェクトでエージェントの振る舞いが即座に変わります。完全に信頼できるリポジトリでのみ使用してください。
+- インストール先に内容の *異なる* 既存ファイルがある場合、それらは削除されず **`.agentic-install-backups/<timestamp>/` に移動されます**。
+- テストの成果物（logcat、スクリーンショット、UI ダンプ）にはトークンや個人情報が含まれる可能性があるため、`--project` はプロジェクトの `.gitignore` に除外ブロック（`.maestro/**/e2e-runs/`、`.maestro/**/issues/`、`.maestro/.run/`、`.worktrees/`、`.claude/figma-cache/`、`.agentic-install-backups/`）を追記します。プロジェクトの `.gitignore` を変更してはならない場合は `--no-gitignore` でスキップし、これらのエントリをご自身で `.git/info/exclude` に追加してください。
+- `--project` は、`.agentic/project.json` が存在しない場合にテンプレートから作成し（上書きされることはありません。§4.4）、`scripts/init-worktree.sh` もインストールします。
+- コピーモードでは、スキルのドキュメントはスクリプトをインストール先のパス（`.claude/skills/...`、`.agents/skills/...`）で参照するよう書き換えられます。
+- `install.sh` は対象フォルダの外側を一切変更しません。インストール後、`/context-init` を一度実行して、プロジェクトの指示ファイルとメモリバンクを作成してください（§4.5）。
+
+#### Claude Code のフック登録（手動での代替手段）
+Claude Code は `settings.json`（キー `hooks`）から **のみ** フックを読み込みます。[`hooks/claude-settings.snippet.json`](./hooks/claude-settings.snippet.json) を `.claude/settings.json`（または `~/.claude/settings.json`。その場合スクリプトのパスには `$HOME/.claude/...` を使用）にマージし、`/hooks` と `/permissions` で確認してください。スニペットは認証情報ファイルに対する `permissions.deny` ルールも追加します。動作確認: エージェントに `/domain/` 配下のファイルへ `import android.os.Bundle` を書き込むよう依頼してください。拒否されなければなりません。
+
+#### オプション B: マシン上のすべてのプロジェクトにグローバルにインストールする
+```bash
+# ~/.gemini/config/（Antigravity と Gemini CLI）と ~/.claude/（Claude Code）にグローバルインストール
+./install.sh --global --target all --register-hooks
+```
+
+### 4.3. オプション: CodeGraph のコールグラフ（`guard-blast` が使用）
+
+[CodeGraph](https://github.com/colbymchenry/codegraph)（MIT）はローカルのコールグラフを構築するツールで、`guard-blast` はこれを使って Downstream Impact のリストを広げ、影響を受けるテストを見つけます。CodeGraph がなくてもすべてのフローはこれまでどおり動作し、レポートにはスキップされたことが記載されます。
+
+- **インストール:** `npm install -g @colbymchenry/codegraph@1.6.4`（このバージョンのみ受け付けます）。ラッパーは `~/.local/node/bin` も探索します。
+- **`codegraph install` は実行しないでください**（MCP サーバー、`CLAUDE.md`/`AGENTS.md` へのセクション、自動許可のパーミッションを追加してしまいます）。また `curl | sh` によるインストーラーも使用しないでください。
+- エージェントが使用するのは `skills/guard-blast/scripts/cg.py`（`index`、`impact`、`callers`、`affected`）のみです。これはテレメトリー、アップデートの確認、バックグラウンドデーモン、バイナリのダウンロードを無効化し、名前、パス、行番号のみを出力します。ガードは CLI の直接実行を拒否し、Claude の設定は `mcp__codegraph` を拒否します。
+- インデックスは `.codegraph/` に保存され、このフォルダは自身を ignore します。プロジェクトのファイルは一切変更されません。
+- **小規模な Kotlin サンプルでの観測結果（1.6.4）:** インターフェースのメソッド、実装、DI モジュール、ユニットテストの関連は検出され、未追跡のファイルも検出されました。`operator fun invoke` の呼び出しは `invoke` からは追跡されず（クラス名で問い合わせてください）、XML の `android:onClick` も追跡されません。大規模なアプリではまだ計測しておらず、ネットワーク通信の監査も行っていません。
+
+### 4.4. プロジェクト設定（`.agentic/project.json`）
+
+`install.sh --project` は、このファイルが存在しない場合に [`templates/project.example.json`](./templates/project.example.json) から作成します。すべてのキーは任意で、空の値は「デフォルトを使用する」ことを意味します。
+
+| キー | 使用箇所 | 例（マルチフレーバーのアプリ） |
+|---|---|---|
+| `app_pkg` | `suite-runner.py`（リセット、事前チェック）。`--app-pkg` と `ANDROID_APP_PKG` が優先される。 | `"com.acme.tracker"` |
+| `splash_activity` | `suite-runner.py` によるフロー間の再起動 | `".ui.SplashActivity"` |
+| `apk_glob` | `--install` は、プロジェクトルートからの相対パスでこれに一致する最新の APK を選択する | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
+| `tasks.build`（または `tasks.assemble`）/ `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | スキルが `./gradlew assembleDebug` / `testDebugUnitTest` / リンターの代わりに実行するコマンド。`tasks.e2e` は Android 以外のスタックでのみ使用 | `"./gradlew :mobile:assembleDevDebug"` |
+| `secret_paths` | ガードが組み込みリストに加えて使用。`name/` はパス内の任意の位置にあるそのフォルダ、それ以外はファイル名に対する glob | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+
+- `apk_glob` がない場合、複数のバリアントのデバッグ APK が存在すると `--install` は停止します。最新のものが本番環境を向いている可能性があるためです。
+- エージェントがこのファイルを編集する前に、ガードが確認を求めます。シェルによる編集は検出されません。
+- `stack`、`tasks.build`、`tasks.e2e`、`domain_rules` については §4.6 で説明します。`tasks.assemble` も引き続きビルドコマンドとして読み込まれます。
+- コピーされたスキルは、スクリプトをインストール先のパス（`.claude/skills/...`）で参照します。`--symlink` の場合、ドキュメントはリポジトリのパス `skills/...` のままです。
+
+### 4.5. プロジェクトのコンテキスト: 指示ファイルとメモリバンク（`/context-init`）
+
+エージェントは毎回、プロジェクトに関する記憶を持たない状態でセッションを開始します。`/context-init` はその知識を一度書き出し、常時有効なルール（§6）によって以降のすべてのタスクがそれを読み込むようになります。
+
+| ファイル | 内容 | 上限 |
+|---|---|---|
+| `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` | アプリの概要、厳格な制約（それぞれに *理由* を付記）、リポジトリ構成、アーキテクチャ、完了の定義（Definition of Done）、注意点 | 短く保つ。毎セッション読み込まれる |
+| `memory-bank/projectbrief.md` | スコープ、目標、信頼できる情報源 | ≤3 KB |
+| `memory-bank/productContext.md` | プロジェクトが存在する理由、どのように機能すべきか | ≤4 KB |
+| `memory-bank/systemPatterns.md` | アーキテクチャ、意思決定、パターン | ≤8 KB |
+| `memory-bank/techContext.md` | 技術、セットアップ、制約 | ≤4 KB |
+| `memory-bank/activeContext.md` | 現在の注力点、最近の変更、未解決の質問 | ≤6 KB |
+| `memory-bank/progress.md` | 動作しているもの、残っているもの、既知の問題 | ≤6 KB |
+
+6 つのファイルは合計で 30 KB 未満に収まるため、全文を読み込めます。保持するのは現在の状態であり、変更履歴ではありません。
+
+設計上の選択（いずれも変更をプロジェクト内に留めるためのものです）:
+- **グローバルな書き込みはしない。** `~/.claude.json`、`~/.claude/settings.json`、`~/.claude/CLAUDE.md`、グローバルな gitignore には何も追加しません。「ローカルに留める」場合は、このリポジトリの `.git/info/exclude` のみを使用します。
+- **MCP サーバーも `curl | sh` も使わない。** コードは Grep/Read で読み取り、コールグラフに関する問い合わせは `cg.py` を経由します（§4.3）。
+- **コマンドの情報源は 1 つ。** 指示ファイルは `.agentic/project.json` の `tasks.*` を参照し、内容を重複して記載しません。
+- **機械的なチェック。** `python3 skills/context-init/scripts/context.py check` は、ファイルの欠落または上限超過、認証情報らしきもの（キー名を出力し、値は決して出力しません）、ホームディレクトリの絶対パス、テンプレートのプレースホルダーの残り、`--forbid` で渡された単語のいずれかがあると失敗します。
+- **バックアップはコミットできない。** `context.py backup` は古いファイルを `<git-dir>/agentic-backup/<timestamp>/` に移動します。
+- **制限事項。** 秘密情報のスキャンはパターンによるヒューリスティックであり、証明ではありません。ファイルの作成は、エージェントが読んだコードに基づいて行うため、一度レビューしてください。チェックでは記述内容が正しいかどうかは判断できません。
+
+### 4.6. Android 以外のスタック（バックエンド、Web）
+
+Android はこのツールキットが作られた対象のスタックであり、デバイスランナーを持つ唯一のスタックです。バックエンドと Web のリポジトリには、デバイスに依存しない部分が提供されます。
+
+| 機能 | Android | バックエンド / Web |
+|---|---|---|
+| 常時有効なルール、ガード（コミット、秘密情報、エージェント設定、グローバルな変更） | ✅ | ✅ |
+| `plan-feature`、`plan-slicing`、`test-hunter`、`guard-blast`、`ship-mr`、`context-init` | ✅ | ✅（例は Android 寄り） |
+| `flow-task`、`flow-bug` | ✅ デバイス上で | ✅ デバイスのステップの代わりに `tasks.e2e` を使用 |
+| `code-domain` | ✅ Kotlin のリファレンス | ワークフローは適用可能。各言語のリファレンスは未作成 |
+| `test-author`、`suite-runner.py`、`device.py`（Maestro、adb） | ✅ | ❌ 使用しない |
+| iOS | — | ❌ 未対応（シミュレータ用ランナーなし） |
+
+`.agentic/project.json` で設定します（`install.sh --stack backend|web` が最初の行を書き込みます）。
+
+```json
+{
+  "stack": "backend",
+  "tasks": {
+    "build": "npm run build",
+    "unit_test": "npm test --silent",
+    "lint": "npm run lint",
+    "e2e": "npm run test:e2e"
+  },
+  "secret_paths": ["config/production.yml"],
+  "domain_rules": [
+    { "path": "src/domain/", "forbid_imports": ["express", "@nestjs", "typeorm"] }
+  ]
+}
+```
+
+- **`stack`** は、`flow-task` / `flow-bug` にどのツールが適用されるかを伝えます。空の場合は `android` を意味します。
+- **`tasks.*`** は、ビルドツールが何であっても（npm、pytest、go、mvn、gradle など）1 つのスクリプトを通じて実行されます。
+  ```bash
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  ```
+  出力全体は `.agentic/runs/<task>-<time>.log` に保存され、エージェントには `PASS` / `FAIL` と、失敗時には最後の 40 行が表示されます。空のままのタスクは未設定として報告され（終了コード 2）、推測で補われることはありません。
+- **設定されたコマンドは、まずガードを通過します。** ガードが拒否または確認を求めるコマンド（コミット、プッシュ、秘密情報ファイル）の場合、`run-task.py` はそれを実行しません（終了コード 3）。
+- **`domain_rules`** により、ドメイン純粋性のガードがどの言語でも機能します。`path` 内への書き込みで、列挙されたモジュールを import するものは拒否されます。名前はモジュール全体、または `.` や `/` の前までのプレフィックスに一致します（`express` は `express-validator` には一致せず、`org.springframework` は `org.springframework.web` に一致します）。
+- **制限事項。** import の検出は行単位のパターン（`import`、`from`、`using`、`use`、`#include`、`require(`、Go の import ブロックのような引用符付きのパスのみの行）に基づきます。引用符付きのモジュール名だけを含む行が誤って検出されることがあり、動的な import は検出されません。`application.yml` や `appsettings.json` のようなファイルは、通常は一般的な設定を保持しているため秘密情報としては扱われません。必要に応じて `secret_paths` に追加してください。
+
+---
+
+## 5. コマンド詳細リファレンス（11 個のコアスキル）
+
+以下に、11 個すべてのスキルについて、正確なトリガー、構文、引数、入力、出力を示します。
+
+### 5.1. `plan-feature` — 軽量な要件定義とユーザーストーリー
+- **使用するタイミング:** 生の PRD、Figma のリンク、Jira のエピック、または曖昧な依頼から新しい機能に着手するとき。
+- **トリガー / コマンド:**
+  ```bash
+  /plan-feature docs/prds/checkout-discount-prd.md
+  # または
+  /plan-feature "Build a biometric login option for users"
+  ```
+- **入力:** 生の要件テキスト、PRD の Markdown ファイル、またはユーザーのプロンプト。
+- **出力:** 突き合わせ済みの要件、それ単体で意味が通じる未解決の質問（相手に合わせた Slack 用スニペット付き）、Anomaly Triangle 形式のユーザーストーリー、技術的リスクを含む `plans/<EPIC>/PLAN.md` を作成または更新します。
+
+---
+
+### 5.2. `plan-slicing` — 3 段階 JIT の Contract とラダー型分解
+- **使用するタイミング:** エピック全体を一度に読み込むことによる AI のハルシネーションを起こさずに、エピックのユーザーストーリーを並行作業可能でレビューしやすいスライス（$\le 300$ 行）に分解するとき。
+- **トリガー / コマンド（分離された 3 段階のセッション — ファイルに永続化し、段階の間で `/clear`）:**
+  ```bash
+  # 段階 1（リードのセッション）: Contract を確定し、概要レベルの Slices Overview（NOT PLANNED）を列挙、その後 /clear
+  /plan-slicing init ORDER-DISCOUNT
+
+  # 段階 2（スライス担当者の新しいセッション）: 割り当てられたスライス（例: slice-01）のみをステップアウトライン（step-01..step-05）に分割、その後 /clear
+  /plan-slicing plan slice-01
+
+  # 段階 3（ステップごとに 1 つの新しいセッション）: step-01 に関するコードのみを調査し、タスクのマイクロプラン、コーディング、検証、MR のリリースを行い、その後 /clear
+  /plan-slicing step slice-01 step-01
+  ```
+- **入力:** `plans/<EPIC>/PLAN.md`。
+- **出力:** `plans/<EPIC>/CONTRACT.md`（モックのインターフェース、DTO）と、`plans/<EPIC>/PLAN.md §4` 内に記載されるステップ実行のラダー（軽量な 2 ファイル構成）。
+
+---
+
+### 5.3. `code-domain` — 純粋なドメインロジックの抽出
+- **使用するタイミング:** 肥大化した ViewModel、Activity、レガシーのヘルパーからビジネスロジックを切り出し、純粋な Kotlin の Clean Architecture へリファクタリングするとき。
+- **トリガー / コマンド:**
+  ```bash
+  /code-domain app/src/main/java/com/app/user/UserViewModel.kt
+  ```
+- **入力:** 絡み合ったロジックと Android フレームワークの呼び出しを含む、対象の Kotlin ソースファイル。
+- **出力:**
+  - 複雑さを評価します（単純な CRUD であれば抽出をスキップするよう推奨します）。
+  - 継続的に更新されるドメイン仕様 `docs/domain/<feature_name>.md` を生成し、承認ゲートで一時停止します。
+  - `android.*` の import がゼロの、純粋な Kotlin の UseCase（`ApplyDiscountUseCase.kt`）、Entity、Sealed Error を作成します。
+
+---
+
+### 5.4. `test-hunter` — 読み取り専用の不具合診断
+- **使用するタイミング:** コードを変更せずに、Jira の不具合、クラッシュログ、ユーザーからのバグ報告を分析するとき。
+- **トリガー / コマンド:**
+  ```bash
+  /test-hunter "APP-8092: ANR occurs when user submits checkout with zero quantity items"
+  # または
+  /test-hunter crash-logs/anr-trace.txt
+  ```
+- **入力:** バグの説明、スタックトレース、または logcat の出力。
+- **出力:** 根本原因となる障害のメカニズム、正確な発生条件、影響を受けるソースファイルの一覧を含む、構造化された `DIAGNOSIS` レポート。**（コードファイルは一切変更しません）。**
+
+---
+
+### 5.5. `guard-blast` — 影響範囲と回帰マトリクス
+- **使用するタイミング:** バグ修正における診断の後、またはスプリントの途中で PRD/Figma の要件が変更されたとき。
+- **トリガー / コマンド:**
+  ```bash
+  # モード 1: 進行中の PRD/デザインの差分
+  /guard-blast spec docs/prds/v1.md docs/prds/v2.md
+
+  # モード 2: バグ修正の影響範囲と許可リストの定義
+  /guard-blast plans/APP-8092/flow-bug.md
+  ```
+- **入力:** `test-hunter` による診断、または PRD ドキュメント間の差分。
+- **出力:** 編集可能ファイルの厳格な許可リストと、優先順位付けされた 3 段階の回帰テストマトリクス（`plans/<TICKET>/regression-plan.md`）。
+
+---
+
+### 5.6. `test-author` — Maestro YAML フローの作成と静的検証
+- **使用するタイミング:** ユーザーストーリーや再現手順から、堅牢で決定論的な Maestro UI フローを作成するとき。
+- **トリガー / コマンド:**
+  ```bash
+  # ステップ 1: PLAN.md または flow-bug.md から AC を抽出し、Maestro YAML フローを作成
+  /test-author plans/APP-8092/flow-bug.md --domain 02-checkout
+
+  # ステップ 2: 作成したフローを静的に検証（座標タップがないこと、アサーションがあること）
+  python3 skills/test-author/scripts/validate-flow.py .maestro/APP-8092/
+  ```
+- **入力:** 受け入れ基準、バグの再現手順、または `PLAN.md` / `flow-bug.md`。
+- **出力:** アクセシビリティ ID/テキストのセレクタを利用した、検証済みの Maestro YAML テストフロー（例: `.maestro/APP-8092/02-checkout/ac-01-repro.yaml`）。
+
+---
+
+### 5.7. `test-runner` — デバイステスト実行エンジン
+- **使用するタイミング:** エミュレータまたは実機で、単一のテスト、再現フロー、Figma デザインのチェック、または回帰テストスイート全体を実行するとき。
+- **呼び出し方法 1: エージェントのチャットウィンドウ内（スラッシュコマンドと自然言語）:**
+  - **スラッシュコマンド:**
+    ```text
+    # 単一の垂直スライスのステップを、ストリーミングターミナルで実行
+    /test-runner .maestro/02-checkout/ -m step
+
+    # 高速なプロセス内でのバグ再現実行（タイムアウト 15 秒）
+    /test-runner plans/APP-8092/flow-bug.md -m repro
+
+    # ANSI ストリーミングモニター付きで回帰スイート全体を実行
+    /test-runner plans/APP-8092/flow-bug.md -m regression
+
+    # ヘッドレスモードでのスモークテスト（外部ターミナルを開かず、チャットに出力）
+    /test-runner .maestro/ -m smoke --headless
+    ```
+  - **自然言語のプロンプト:**
+    - `"run regression"` または `"verify on device"` $\to$ regression モードで実行
+    - `"test APP-8092"` または `"verify step-03"` $\to$ step モードで実行
+    - `"repro bug APP-8092"` $\to$ repro モードで実行
+    - `"run smoke tests"` $\to$ smoke モードで実行
+- **呼び出し方法 2: CLI での直接実行（ターミナル / シェル / CI）:**
+  ```bash
+  # 'repro' モード: バグ再現のための高速なプロセス内実行
+  python3 skills/test-runner/scripts/suite-runner.py plans/APP-8092/flow-bug.md -m repro
+
+  # 'step' モード: 垂直スライスのステップを外部のストリーミングターミナルで実行
+  python3 skills/test-runner/scripts/suite-runner.py .maestro/02-checkout/ -m step
+
+  # 'regression' モード: 状態のリセット、ANSI ストリーミングによる更新、再開機能付きでテストスイート全体を実行
+  python3 skills/test-runner/scripts/suite-runner.py plans/APP-8092/flow-bug.md -m regression
+
+  # 'smoke' モード: プルリクエスト向けの、smoke タグ付きの高速チェック
+  python3 skills/test-runner/scripts/suite-runner.py .maestro/ -m smoke
+
+  # ヘッドレスフラグ: 外部ターミナルを開かない（CI/CD やバックグラウンド実行に最適）
+  python3 skills/test-runner/scripts/suite-runner.py .maestro/ -m regression --headless
+
+  # 並列エージェント向けのビルドとインストールの分離（ミューテックスロックによるデバイス分離）
+  # ステップ 1: APK をコンパイル（エミュレータには一切触れない）。.agentic/project.json に `tasks.assemble` が設定されていればそれを使用。
+  ./gradlew assembleDebug
+
+  # ステップ 2: 空いているエミュレータを自動で確保し、ANDROID_SERIAL で分離して APK をインストールし、テストを実行
+  python3 skills/test-runner/scripts/suite-runner.py .maestro/02-checkout/ -m step --install
+  ```
+- **入力:** テストディレクトリのパス、テストの YAML ファイル、またはテストマトリクスを含む Markdown の状態ファイル。
+- **出力:** ライブ ANSI ストリーミングターミナル、`progress.log`、失敗時のスクリーンショット（`issues/`）、トークン使用量のサマリー。
+
+---
+
+### 5.8. `flow-bug` — エンドツーエンドのバグライフサイクルオーケストレーター
+- **使用するタイミング:** Jira のバグを 1 つのコマンドで完全に解決するとき（診断 $\to$ 修正 $\to$ 証明 $\to$ 報告。コミットはあなたが行います）。
+- **トリガー / コマンド:**
+  ```bash
+  # バグの解決を開始
+  /flow-bug APP-8092
+
+  # 中断されたセッションを再開
+  /flow-bug resume APP-8092
+  ```
+- **入力:** Jira のチケット ID または不具合のタイトル。
+- **出力:** 状態を追跡するファイル `plans/<TICKET>/flow-bug.md`、検証済みのコード修正、そのままマージできるブランチ。
+
+---
+
+### 5.9. `flow-task` — 自律的な単独スプリントタスクオーケストレーター
+- **使用するタイミング:** 事前の `CONTRACT.md` なしで、スプリント途中の独立した機能追加や改善のチケットを 1 つのコマンドで解決するとき（理解 $\to$ 構築 $\to$ 証明 $\to$ 報告。コミットはあなたが行います）。
+- **トリガー / コマンド:**
+  ```bash
+  # 単独タスクを開始
+  /flow-task APP-105 "Add voucher selection bottom sheet"
+
+  # 中断されたセッションを再開
+  /flow-task resume APP-105
+  ```
+- **入力:** チケット ID と簡単な説明、または添付された仕様。
+- **出力:** 軽量な単一ファイルの追跡状態 `plans/<TICKET>/flow-task.md`、検証済みのコード修正/機能、そのままマージできるブランチ。
+
+---
+
+### 5.10. `ship-mr` — 差分の監査とレビュー説明文の作成
+- **使用するタイミング:** 実装と検証の後に、git の差分を監査し、Conventional Commits 形式のコミットと MR の本文を生成するとき。
+- **トリガー / コマンド:**
+  ```bash
+  /ship-mr
+  ```
+- **入力:** ステージ済みの git の差分とテスト出力のログ。
+- **出力:** Conventional Commits 形式のコミットメッセージの提案（コミットはあなたが実行します）と、テストの証跡を埋め込んだ Markdown 形式のマージリクエスト本文。
+
+---
+
+### 5.11. `context-init` — 指示ファイルとメモリバンク
+- **使用するタイミング:** プロジェクトをツールキットに導入するとき、指示ファイルが存在しないか古くなっているとき、またはメモリバンクを更新するとき。
+- **トリガー / コマンド:**
+  ```bash
+  /context-init            # 初回実行: 一度だけ質問し、その後両方を作成
+  /context-init update     # "update memory bank": 6 つのファイルすべてをコードと照らし合わせてレビュー
+  python3 skills/context-init/scripts/context.py check [--forbid <word>]
+  python3 skills/context-init/scripts/context.py exclude     # ファイルをローカルに留める（.git/info/exclude）
+  ```
+- **入力:** コードベース、`.agentic/project.json`、そしてプロダクトの目標や現在有効な意思決定についてのユーザーの回答。
+- **出力:** `CLAUDE.md`（または `AGENTS.md` / `GEMINI.md`）、`memory-bank/*.md`（6 ファイル）、および `PASS` / `FAIL` のチェックレポート。プロダクトのコードは一切変更されません。
+
+---
+
+## 6. 並列エージェントの分離: 1 台の Mac と 2 台のエミュレータで 2 つのエージェントを実行する
+
+1 台の Mac で 2 つの自律 AI エージェントを同時に実行する場合（例: エージェント A が `emulator-5554` でバグ `PAY-101` を修正し、エージェント B が `emulator-5556` で機能 `PROJ-202` を開発する）、標準的なツールは 3 つの致命的な形で破綻します。
+1. **APK のデプロイの衝突:** デフォルトの `./gradlew installDebug` は **稼働中のすべてのエミュレータを同時に** 対象とするため、並列エージェント間でテスト環境が壊れます。
+2. **Mac の RAM 枯渇（OOM によるフリーズ）:** 両方のエージェントがデフォルトのワーカー数（CPU コア数 $\times 2 = 20+$ ワーカー）で Gradle を起動すると、macOS のメモリが急速に枯渇し、マシンがフリーズします。
+3. **ワークツリーで gitignore された設定が欠落する:** 標準の `git worktree add` は追跡対象のファイルしかチェックアウトしないため、重要な Android のファイル（`local.properties`、`keystore.properties`、`google-services.json`、`.agents/`、`.claude/`）が欠落し、Gradle のビルドが壊れ、エージェントのスキルも失われます。
+
+`agentic-sdlc` は、包括的な **トークンゼロの分離トリニティ** を提供します。
+
+### 🛡️ 1. トークンゼロの Android ワークツリー初期化ツール（`scripts/init-worktree.sh` — <0.2s）
+LLM トークンを一切使わずに、チケットごとに分離されたワークスペースを生成します。
+```bash
+./scripts/init-worktree.sh PAY-101
+# またはカスタムブランチを指定:
+./scripts/init-worktree.sh PAY-101 -b feature/pay-checkout
+```
+- **自動セットアップ:** `.worktrees/<TICKET>` を作成し、まだ ignore されていない場合は `.worktrees/` を `.git/info/exclude` に追加します。追跡対象のファイルは一切変更されません。
+- **追跡対象のファイルはそのまま:** git がすでに追跡しているファイルやフォルダ（例: コミット済みの `google-services.json`）は維持され、リンクに置き換えられることはありません。
+- **重要な Android ファイルとエージェントファイルの自動シンボリックリンク:**
+  - `local.properties`（必要な Android SDK のパス `sdk.dir` を含む）。
+  - `keystore.properties`、`secrets.properties`（署名の設定）。
+  - `google-services.json`（ルートおよびすべてのサブモジュール内）。
+  - `.agents/` と `.claude/`（11 個のスキル、ルール、Pre-tool ガードフックのすべてをワークツリーに複製）、さらに `.agentic/`、およびローカル専用（未追跡）の指示ファイルと `memory-bank/`。
+- **RAM の保護:** `.worktrees/<TICKET>/gradle.properties` に `org.gradle.workers.max=2` を注入し、同時に動作する Gradle デーモンがシステムメモリを枯渇させずに軽量なまま動作するようにします。`gradle.properties` が追跡対象の場合は変更せず、代わりに `./gradlew` に `--max-workers=2` を渡してください。
+
+### 🔒 2. ミューテックスによるデバイスロックを用いたビルドとインストールの分離（`suite-runner.py --install`）
+対象を指定しないインストールコマンドを排除します。
+- **ビルドフェーズ（デバイスに触れない）:** `./gradlew assembleDebug`、または `.agentic/project.json` の `tasks.assemble`（APK の成果物を生成するのみ）。複数のフレーバーがある場合は、`--install` が意図したバリアントを選択するよう `apk_glob` を設定してください。
+- **分離されたインストールフェーズ:** `--install` を付けて `suite-runner.py` を実行します。
+  ```bash
+  python3 skills/test-runner/scripts/suite-runner.py .maestro/PAY-101/ -m step --install
+  ```
+  `suite-runner.py` は自動的に次の処理を行います。
+  1. 稼働中のエミュレータを調べ、空いている **エミュレータ** に対して **ミューテックスロック（`<tmp>/android_device_locks_<uid>/<id>.lock`、ユーザーごと）を取得します**（実機が自動的に選択されることはありません。明示的に `--device <serial>` を渡してください）。
+  2. `ANDROID_SERIAL=<locked_device_id>` を設定します。
+  3. APK をそのデバイスにのみデプロイします（`adb -s <locked_device_id> install -r -t [-d on emulators] ...`）。
+  4. ロックされたエミュレータに対して、完全に分離された状態で Maestro のテストフローを実行します。
+
+### ⚡ 3. 衝突を防ぐ機械的な Pre-Tool ゲート（`pre-tool-guard.py` — <20ms）
+2 台以上のデバイスが稼働している状態で、エージェントが `ANDROID_SERIAL` を指定せずに `./gradlew ... install...` を実行しようとした場合:
+- 機械的なガード `pre-tool-guard.py` がこれを捕捉し、**<20ms でコマンドを拒否します**。
+- エージェントを、分離されたビルド（`./gradlew assembleDebug`）と分離されたインストール（`suite-runner.py --install`）へと誘導します。
+
+---
+
+## 7. リポジトリのディレクトリ構成
+
+```text
+agentic-sdlc/
+├── OVERVIEW.md                   # アーキテクチャのケーススタディと設計根拠（英語）
+├── OVERVIEW_VI.md                # アーキテクチャのケーススタディと設計根拠（ベトナム語）
+├── README.md                     # 利用マニュアルと連携パイプライン（英語）
+├── README_VI.md                  # 利用マニュアルと連携パイプライン（ベトナム語）
+├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # 利用マニュアル（中国語、日本語、韓国語、フランス語、ドイツ語）
+├── install.sh                    # Antigravity、Gemini CLI、Claude Code 向けのワンクリックインストーラー
+├── scripts/
+│   ├── init-worktree.sh          # トークンゼロの Android ワークツリー初期化スクリプト（<0.2s）
+│   ├── init_worktree.py          # クロスプラットフォーム対応の Python 版ワークツリー初期化ツール
+│   └── register-claude-hooks.py  # ガードフックと秘密情報の拒否リストを Claude Code の settings.json にマージ（冪等、バックアップあり）
+├── tests/
+│   ├── test_pre_tool_guard.py    # ガードフックと設定マージ処理のユニットテスト（python3 -m unittest discover tests）
+│   ├── test_codegraph.py         # CodeGraph ラッパーとそのガードルールのユニットテスト
+│   ├── test_commit_policy.py     # コミット禁止 / 帰属表示禁止ポリシーのユニットテスト
+│   ├── test_project_config.py    # .agentic/project.json、インストール先のパス、ワークツリー初期化ツールのユニットテスト
+│   ├── test_context.py           # コンテキストチェッカーと agent-config / global-change ガードのユニットテスト
+│   └── test_stacks.py            # Android 以外のスタック向けのユニットテスト: 秘密情報、domain_rules、run-task.py
+├── hooks/
+│   ├── hooks.json                # Antigravity / Gemini CLI 向けの PreToolUse フック設定
+│   ├── claude-settings.snippet.json  # 同じフックと拒否リストを Claude Code の settings.json スキーマで記述したもの
+│   └── scripts/
+│       └── pre-tool-guard.py     # <20ms の機械的ガード（ドメイン純粋性、Maestro YAML、CLI とマルチデバイスの安全性）
+├── templates/
+│   └── project.example.json      # .agentic/project.json の出発点
+├── rules/
+│   └── code-hygiene.md           # 常時有効なルール: まず考える + Lean SOLID + Why だけを書くドキュメント + YAGNI + 秘密情報、git の所有権、プロジェクトメモリ
+└── skills/
+    ├── plan-feature/             # 軽量な 1 ファイル構成の PRD・要件の正規化ツール
+    ├── plan-slicing/             # 垂直スライスと技術的な Contract のプランナー
+    ├── code-domain/              # Clean Architecture のドメインロジック抽出ツール
+    ├── test-hunter/              # 読み取り専用の根本原因調査ツール
+    ├── guard-blast/              # 影響範囲と回帰のガード
+    │   └── scripts/cg.py         # CodeGraph ラッパー（名前と行番号のみ）
+    ├── test-author/              # Maestro YAML テストフローの生成・検証ツール
+    ├── test-runner/              # 大量実行向けのデバイステストランナーとモニター
+    │   └── scripts/run-task.py   # 任意のスタックで tasks.build / unit_test / lint / e2e を実行し、出力をログに保存
+    ├── flow-bug/                 # エンドツーエンドのバグライフサイクルオーケストレーター
+    ├── flow-task/                # 単独スプリントタスクのオーケストレーター（CONTRACT.md なし）
+    ├── ship-mr/                  # 差分の監査とマージリクエスト説明文の作成ツール
+    └── context-init/             # 指示ファイルとメモリバンクの作成ツール
+        └── scripts/context.py    # check / exclude / backup（プロジェクトファイルのみ）
+```

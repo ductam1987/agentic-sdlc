@@ -1,4 +1,4 @@
-# Architectural Overview & Case Studies: Android Agentic SDLC (`android-agentic-sdlc`)
+# Architectural Overview & Case Studies: Agentic SDLC (`agentic-sdlc`)
 
 ## 1. Introduction
 

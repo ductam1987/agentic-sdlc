@@ -1,20 +1,20 @@
-# Android Agentic SDLC (`android-agentic-sdlc`)
+# Agentic SDLC (`agentic-sdlc`)
 
-> 🌐 **Language:** **English** | [Tiếng Việt (README_VI.md)](./README_VI.md)  
+> 🌐 **Language:** **English** | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **Architecture & Case Studies:** [English (OVERVIEW.md)](./OVERVIEW.md) | [Tiếng Việt (OVERVIEW_VI.md)](./OVERVIEW_VI.md)
 
-> **A production-grade engineering harness for Android & Kotlin teams.**  
+> **A production-grade, language-agnostic engineering harness for fullstack teams — Android, backend and web today, iOS planned.** Android ships with the deepest tooling (on-device Maestro runner); other stacks plug in through `.agentic/project.json` (§4.6).  
 > Powered by **11 Specialized SDLC Agent Skills**, **1 Always-On Core Rule (`rules/code-hygiene.md`)**, and **1 Zero-Token PreToolUse Hook (`hooks/hooks.json`)**—built to turn AI coding assistants from unpredictable code generators into disciplined, regression-free mobile engineering partners.
 
 ---
 
-## 1. Why `android-agentic-sdlc`? (Mindset & Core Value)
+## 1. Why `agentic-sdlc`? (Mindset & Core Value)
 
 When AI agents are dropped into real-world Android codebases without mobile-specific guardrails, they fail in predictable ways: they jump straight into coding from ambiguous PRDs, generate massive unreviewable PRs, leak `android.*` dependencies into domain logic, accidentally modify adjacent modules, and burn hundreds of thousands of tokens running UI tests.
 
-`android-agentic-sdlc` solves this by replacing ad-hoc prompting with a **deterministic SDLC engineering system**:
+`agentic-sdlc` solves this by replacing ad-hoc prompting with a **deterministic SDLC engineering system**:
 
-| Engineering Bottleneck | ❌ Typical Unconstrained AI Agent | ✅ With `android-agentic-sdlc` |
+| Engineering Bottleneck | ❌ Typical Unconstrained AI Agent | ✅ With `agentic-sdlc` |
 | :--- | :--- | :--- |
 | **Ambiguous Requirements** | Guesses missing edge cases and starts coding immediately, or spawns 5 fragmented planning docs. | **`/plan-feature`** reconciles PRD/Figma into a single `PLAN.md` with Anomaly Triangle stories & ready-to-send Slack questions. |
 | **Monolithic PRs & Context Rot** | Plans an entire epic in one session, hallucinating file paths and producing 2,000+ line PRs. | **`/plan-slicing`** enforces **3-Tier JIT Slicing** across isolated `/clear` sessions—capping every step MR at **$\le 300$ lines**. |
@@ -79,12 +79,12 @@ Code quality is an invariant, not an optional slash command. Loaded automaticall
 
 ### 🔒 Layer 2: PreToolUse Lifecycle Hook (`hooks/hooks.json` & `pre-tool-guard.py`) — *Hard Mechanical Gate*
 LLMs can forget instructions when context grows; Python scripts do not. Executes in **<20ms** at **0 token cost** before `write_file`, `edit_file`, or `run_command` to mechanically block slips:
-- **`[domain-purity-guard]`:** Denies any file write/edit inside `/domain/` that introduces `import android.*` or `import androidx.*`.
+- **`[domain-purity-guard]`:** Denies any file write/edit inside `/domain/` that introduces `import android.*` or `import androidx.*`. For other languages, list the folder and the banned modules under `domain_rules` in `.agentic/project.json` (§4.6).
 - **`[maestro-static-gate]`:** Denies `.maestro/**/*.yaml` writes/edits that violate `ac-NN-<slug>.yaml` naming, use hardcoded coordinate taps (`point: x, y`), or omit assertions.
 - **`[command-safety-guard]`:** Denies raw `maestro test` CLI invocations (enforcing `suite-runner.py` to prevent context bleed) and forces explicit user confirmation (`force_ask`) on destructive Git/ADB commands (`git reset --hard`, `git push --force`, `adb uninstall`).
 - **`[git-ownership-guard]`:** Only you create commits. Denies `git commit` and other commit-creating commands (`merge`, `cherry-pick`, `revert`, `am` without `--no-commit`), asks before `git rebase` / `git pull`. Skills end with a report, a suggested commit message without any AI attribution, and the commands for you to run. With `--register-hooks`, Claude Code's own commit/PR attribution is disabled too (`attribution` in `settings.json`).
 - **`[multi-device-guard]`:** Denies un-isolated `./gradlew ... install...` executions (<20ms) when $\ge 2$ emulators/devices are active without `ANDROID_SERIAL`, preventing cross-deployment collisions between parallel agents.
-- **`[secrets-guard]`:** Denies reading/editing `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds project-specific names.
+- **`[secrets-guard]`:** Denies reading/editing `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, plus credentials common to other stacks (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, SSH private keys, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds project-specific names.
 - **`[agent-config-guard]`:** Asks before the agent edits what controls it: `settings.json` / `settings.local.json`, `hooks.json`, MCP lists (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), and the installed rules, hook and skill scripts under `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`. Without it an agent could switch the guard off with one file write.
 - **`[global-change-guard]`:** Asks before `curl ... | sh` (unreviewed remote code) and before `git config --global` / `--system` writes (they affect every repository on the machine).
 
@@ -228,7 +228,7 @@ flowchart LR
 
 ### 4.2. Quick Installation (`install.sh` — Antigravity, Gemini CLI & Claude Code)
 
-Clone this repository once on your machine, then use [`install.sh`](./install.sh) to copy (default) or `--symlink` all 11 skills, the always-on rule, and the PreToolUse hook into your Android project or global configuration. **Review the repo and pin a commit first** — these files steer an agent that can run shell commands:
+Clone this repository once on your machine, then use [`install.sh`](./install.sh) to copy (default) or `--symlink` all 11 skills, the always-on rule, and the PreToolUse hook into your project (any stack) or global configuration. **Review the repo and pin a commit first** — these files steer an agent that can run shell commands:
 
 ```bash
 git clone https://github.com/ductam1987/agentic-sdlc.git
@@ -243,6 +243,9 @@ chmod +x install.sh
 
 # Or install only for Antigravity & Gemini CLI (.agents/)
 ./install.sh --project /path/to/your-android-app --target agy
+
+# A backend or web repository: record the stack so the flow skills use run-task.py instead of the device runner (§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend
 
 # Or install only for Claude Code (.claude/)
 ./install.sh --project /path/to/your-android-app --target claude
@@ -288,11 +291,12 @@ Claude Code loads hooks **only** from `settings.json` (key `hooks`). Merge [`hoo
 | `app_pkg` | `suite-runner.py` (reset, preflight). `--app-pkg` and `ANDROID_APP_PKG` win over it. | `"com.acme.tracker"` |
 | `splash_activity` | `suite-runner.py` relaunch between flows | `".ui.SplashActivity"` |
 | `apk_glob` | `--install` picks the newest APK matching this, relative to the project root | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
-| `tasks.assemble` / `tasks.unit_test` / `tasks.lint` | The commands skills run in place of `./gradlew assembleDebug` / `testDebugUnitTest` / a linter | `"./gradlew :mobile:assembleDevDebug"` |
+| `tasks.build` (or `tasks.assemble`) / `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | The commands skills run in place of `./gradlew assembleDebug` / `testDebugUnitTest` / a linter; `tasks.e2e` only on non-Android stacks | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | The guard, on top of its built-in list. `name/` = that folder anywhere in a path; anything else is a glob on the file name | `["release_key/", "keyinfo.txt", "*.rtf"]` |
 
 - Without `apk_glob`, `--install` stops when debug APKs of more than one variant exist, since the newest one may point at production.
 - The guard asks before an agent edits this file. Shell edits are not detected.
+- `stack`, `tasks.build`, `tasks.e2e` and `domain_rules` are described in §4.6. `tasks.assemble` is still read as the build command.
 - Copied skills name their scripts by the installed path (`.claude/skills/...`). With `--symlink` the docs keep the repo path `skills/...`.
 
 ### 4.5. Project context: instruction file & memory bank (`/context-init`)
@@ -318,6 +322,47 @@ Design choices (all of them keep the change inside the project):
 - **Mechanical check.** `python3 skills/context-init/scripts/context.py check` fails on a missing or over-budget file, on anything that looks like a credential (it prints the key name, never the value), on absolute home paths, on leftover template placeholders and on words passed with `--forbid`.
 - **Backups cannot be committed.** `context.py backup` moves old files into `<git-dir>/agentic-backup/<timestamp>/`.
 - **Limits.** The secret scan is a pattern heuristic, not a proof. Writing the files is done by the agent from the code it read, so review them once; the check cannot tell whether a statement is true.
+
+### 4.6. Stacks other than Android (backend, web)
+
+Android is the stack this toolkit was built for and the only one with a device runner. Backend and web repositories get the parts that do not depend on a device:
+
+| Part | Android | Backend / web |
+|---|---|---|
+| Always-on rule, guard (commits, secrets, agent config, global changes) | ✅ | ✅ |
+| `plan-feature`, `plan-slicing`, `test-hunter`, `guard-blast`, `ship-mr`, `context-init` | ✅ | ✅ (examples are Android-flavoured) |
+| `flow-task`, `flow-bug` | ✅ on device | ✅ with `tasks.e2e` in place of the device steps |
+| `code-domain` | ✅ Kotlin references | Workflow applies; language references are not written yet |
+| `test-author`, `suite-runner.py`, `device.py` (Maestro, adb) | ✅ | ❌ not used |
+| iOS | — | ❌ not supported yet (no simulator runner) |
+
+Set it up in `.agentic/project.json` (`install.sh --stack backend|web` writes the first line):
+
+```json
+{
+  "stack": "backend",
+  "tasks": {
+    "build": "npm run build",
+    "unit_test": "npm test --silent",
+    "lint": "npm run lint",
+    "e2e": "npm run test:e2e"
+  },
+  "secret_paths": ["config/production.yml"],
+  "domain_rules": [
+    { "path": "src/domain/", "forbid_imports": ["express", "@nestjs", "typeorm"] }
+  ]
+}
+```
+
+- **`stack`** tells `flow-task` / `flow-bug` which tools apply. Empty means `android`.
+- **`tasks.*`** are run through one script, whatever the build tool is (npm, pytest, go, mvn, gradle ...):
+  ```bash
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  ```
+  The full output goes to `.agentic/runs/<task>-<time>.log`; the agent sees `PASS` / `FAIL` and, on failure, the last 40 lines. A task left empty is reported as not configured (exit 2) and is never guessed.
+- **The configured command passes through the guard first.** If the guard would deny it or ask about it (a commit, a push, a secret file), `run-task.py` does not run it (exit 3).
+- **`domain_rules`** makes the domain-purity guard work in any language: a write into `path` that imports a listed module is refused. A name matches a whole module or a prefix before `.` or `/` (`express` does not match `express-validator`; `org.springframework` matches `org.springframework.web`).
+- **Limits.** Import detection is a line pattern (`import`, `from`, `using`, `use`, `#include`, `require(`, a bare quoted path as in a Go import block); a line holding only a quoted module name can be flagged by mistake, and dynamic imports are not seen. Files such as `application.yml` or `appsettings.json` are not treated as secrets because they usually hold ordinary settings; add yours to `secret_paths`.
 
 ---
 
@@ -526,7 +571,7 @@ When running 2 autonomous AI Agents concurrently on a single Mac (e.g. Agent A f
 2. **Mac RAM Exhaustion (OOM Freezes):** If both agents invoke Gradle with default worker counts (CPU core count $\times 2 = 20+$ workers), macOS memory is rapidly exhausted, freezing the machine.
 3. **Missing Gitignored Configs in Worktrees:** Standard `git worktree add` only checks out tracked files, leaving out vital Android files (`local.properties`, `keystore.properties`, `google-services.json`, `.agents/`, `.claude/`), breaking Gradle builds and stripping agent skills.
 
-`android-agentic-sdlc` provides a comprehensive **0-Token Isolation Trinity**:
+`agentic-sdlc` provides a comprehensive **0-Token Isolation Trinity**:
 
 ### 🛡️ 1. Zero-Token Android Worktree Initializer (`scripts/init-worktree.sh` — <0.2s)
 Generates an isolated workspace per ticket with zero LLM tokens:
@@ -567,11 +612,12 @@ If an agent attempts to run `./gradlew ... install...` without specifying `ANDRO
 ## 7. Repository Directory Structure
 
 ```text
-android-agentic-sdlc/
+agentic-sdlc/
 ├── OVERVIEW.md                   # Architectural case studies & rationale (English)
 ├── OVERVIEW_VI.md                # Architectural case studies & rationale (Vietnamese)
 ├── README.md                     # Usage manual & synergy pipelines (English)
 ├── README_VI.md                  # Usage manual & synergy pipelines (Vietnamese)
+├── README_ZH.md / README_JA.md / README_KO.md / README_FR.md / README_DE.md  # Usage manual (Chinese, Japanese, Korean, French, German)
 ├── install.sh                    # 1-click installer for Antigravity, Gemini CLI, and Claude Code
 ├── scripts/
 │   ├── init-worktree.sh          # Zero-token Android Worktree initializer script (<0.2s)
@@ -582,7 +628,8 @@ android-agentic-sdlc/
 │   ├── test_codegraph.py         # Unit tests for the CodeGraph wrapper and its guard rule
 │   ├── test_commit_policy.py     # Unit tests for the no-commit / no-attribution policy
 │   ├── test_project_config.py    # Unit tests for .agentic/project.json, installed paths and the worktree initializer
-│   └── test_context.py           # Unit tests for the context checker and the agent-config / global-change guards
+│   ├── test_context.py           # Unit tests for the context checker and the agent-config / global-change guards
+│   └── test_stacks.py            # Unit tests for non-Android stacks: secrets, domain_rules, run-task.py
 ├── hooks/
 │   ├── hooks.json                # PreToolUse hook config for Antigravity / Gemini CLI
 │   ├── claude-settings.snippet.json  # Same hook + deny-list in Claude Code settings.json schema
@@ -601,6 +648,7 @@ android-agentic-sdlc/
     │   └── scripts/cg.py         # CodeGraph wrapper (names and line numbers only)
     ├── test-author/              # Maestro YAML test flow generator & validator
     ├── test-runner/              # High-volume device test runner & monitor
+    │   └── scripts/run-task.py   # Runs tasks.build / unit_test / lint / e2e for any stack, output kept in a log
     ├── flow-bug/                 # End-to-end bug lifecycle orchestrator
     ├── flow-task/                # Standalone sprint task orchestrator (without CONTRACT.md)
     ├── ship-mr/                  # Diff auditor & Merge Request description author

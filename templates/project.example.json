@@ -1,5 +1,6 @@
 {
   "stack": "",
+  "commit_policy": "",
   "app_pkg": "",
   "splash_activity": "",
   "apk_glob": "",
@@ -10,5 +11,6 @@
     "e2e": ""
   },
   "secret_paths": [],
-  "domain_rules": []
+  "domain_rules": [],
+  "targets": []
 }

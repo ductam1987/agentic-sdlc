@@ -2,7 +2,7 @@
 # install.sh — installer for agentic-sdlc (Antigravity, Claude Code, Cursor, Codex)
 #
 # Usage:
-#   ./install.sh --project /path/to/repo [--stack android|backend|web] [--target <list>] [--symlink] [--register-hooks] [--git-hook] [--no-gitignore]
+#   ./install.sh --project /path/to/repo [--stack android|ios|backend|web|other] [--commit-policy user|agent] [--target <list>] [--symlink] [--register-hooks] [--git-hook] [--no-gitignore]
 #   ./install.sh --global [--target <list>] [--symlink] [--register-hooks]
 #   <list>: agy, claude, cursor, codex or all, comma-separated (e.g. cursor,codex)
 #
@@ -22,6 +22,7 @@ REGISTER_HOOKS="false"
 GIT_HOOK="false"
 UPDATE_GITIGNORE="true"
 STACK=""
+COMMIT_POLICY=""
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_ROOT=""
 BACKUP_BASE=""   # backups mirror each file's path relative to this (project dir or $HOME)
@@ -46,8 +47,13 @@ Options:
                       (secrets, domain imports, Maestro flows) on staged files. Needs no AI agent.
                       An existing pre-commit hook is left alone; the line to add is printed.
   --no-gitignore      --project only: do not append the artifact/secret ignore block to <dir>/.gitignore
-  --stack <name>      --project only: android (default), backend or web. Written to .agentic/project.json when
-                      that file is created; it tells the flow skills which build and test tools apply.
+  --stack <name>      --project only: android (default), ios, backend, web or other. Written to
+                      .agentic/project.json when that file is created; it tells the flow skills which build and
+                      test tools apply. A repository with several platforms lists them under "targets" there.
+  --commit-policy <p> --project only: user (default) or agent. Written to .agentic/project.json when that file is
+                      created. user: the agent never commits and reports the commands for you to run.
+                      agent: the agent may run a plain 'git commit' after a gate you approved; push, amend,
+                      merge, cherry-pick and revert still need your yes.
   -h, --help          Show this help message
 EOF
   exit 1
@@ -95,6 +101,11 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || usage
       shift 2
       ;;
+    --commit-policy)
+      COMMIT_POLICY="${2:-}"
+      [[ $# -ge 2 ]] || usage
+      shift 2
+      ;;
     -h|--help)
       usage
       ;;
@@ -129,8 +140,13 @@ if [[ "$GIT_HOOK" == "true" && "$SCOPE" != "project" ]]; then
 fi
 
 case "$STACK" in
-  ""|android|backend|web) ;;
-  *) echo "Error: --stack must be android, backend or web (got '$STACK')."; exit 1 ;;
+  ""|android|ios|backend|web|other) ;;
+  *) echo "Error: --stack must be android, ios, backend, web or other (got '$STACK')."; exit 1 ;;
+esac
+
+case "$COMMIT_POLICY" in
+  ""|user|agent) ;;
+  *) echo "Error: --commit-policy must be user or agent (got '$COMMIT_POLICY')."; exit 1 ;;
 esac
 
 # Replace $dst with a copy/symlink of $src. A differing existing file/dir is backed up, never deleted.
@@ -355,6 +371,15 @@ if [[ "$SCOPE" == "project" ]]; then
   BACKUP_BASE="$PROJECT_DIR"
   BACKUP_ROOT="$PROJECT_DIR/.agentic-install-backups/$STAMP"
 
+  # Before the targets: registering Claude hooks reads commit_policy from this file.
+  if [[ ! -e "$PROJECT_DIR/.agentic/project.json" ]]; then
+    mkdir -p "$PROJECT_DIR/.agentic"
+    sed -e "s/\"stack\": \"\"/\"stack\": \"${STACK:-android}\"/" \
+        -e "s/\"commit_policy\": \"\"/\"commit_policy\": \"${COMMIT_POLICY:-user}\"/" \
+        "$REPO_DIR/templates/project.example.json" > "$PROJECT_DIR/.agentic/project.json"
+    echo "📝 Created $PROJECT_DIR/.agentic/project.json (stack: ${STACK:-android}, commit_policy: ${COMMIT_POLICY:-user}) — fill in tasks and, for Android, app_pkg and apk_glob (README §4.4); several platforms in one repository go under targets (§4.6)."
+  fi
+
   GUARD_REL=""
   if [[ "$WANT_AGY" == "true" || "$WANT_CODEX" == "true" ]]; then
     # Antigravity and Codex both read skills from .agents/; hooks.json is for Antigravity only.
@@ -389,12 +414,6 @@ if [[ "$SCOPE" == "project" ]]; then
   link_or_copy "$REPO_DIR/scripts/init-worktree.sh" "$PROJECT_DIR/scripts/init-worktree.sh"
   link_or_copy "$REPO_DIR/scripts/init_worktree.py" "$PROJECT_DIR/scripts/init_worktree.py"
   echo "✅ Installed Worktree Initializer         -> $PROJECT_DIR/scripts/init-worktree.sh ($MODE)"
-
-  if [[ ! -e "$PROJECT_DIR/.agentic/project.json" ]]; then
-    mkdir -p "$PROJECT_DIR/.agentic"
-    sed "s/\"stack\": \"\"/\"stack\": \"${STACK:-android}\"/" "$REPO_DIR/templates/project.example.json" > "$PROJECT_DIR/.agentic/project.json"
-    echo "📝 Created $PROJECT_DIR/.agentic/project.json (stack: ${STACK:-android}) — fill in tasks and, for Android, app_pkg and apk_glob (README §4.4)."
-  fi
 
   if [[ "$UPDATE_GITIGNORE" == "true" ]]; then
     update_project_gitignore "$PROJECT_DIR"

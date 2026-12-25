@@ -293,6 +293,7 @@ Cursor 不读取任何全局规则文件:请把 `~/.cursor/rules/code-hygiene.md
 - Agent 只使用 `skills/guard-blast/scripts/cg.py`(`index`、`impact`、`callers`、`affected`、`find`)。它会关闭遥测、更新检查、后台守护进程和二进制下载,并且只输出名称、路径和行号。守卫会拒绝直接调用原始 CLI;Claude 设置会拒绝 `mcp__codegraph`。
 - **重复检查。** 在 `flow-task` 或 `flow-bug` 新增类、函数或文件之前,它会运行 `cg.py find "<名称>"` 和 `cg.py find "<描述其功能的几个词>"`,打开每个命中项并复用或扩展它,然后在状态文件和报告中为每个新符号记录一行 `Duplicates:`。搜索按词匹配,而不是按含义匹配(`PriceFormatter` 找不到 `formatPrice`,`format price` 可以),所以没有命中并不能证明不存在:此时 flow 会继续搜索文本。没有 CodeGraph 时,该检查只依靠 grep。
 - 索引存放在 `.codegraph/` 中,该目录会自行忽略;不会修改任何项目文件。
+- **冲突检查(只需要 git,不需要 CodeGraph)。** `flow-task` 和 `flow-bug` 在文件列表确定后运行 `python3 skills/guard-blast/scripts/conflicts.py <files>`,并在改动完成后再运行一次。它会列出:领先于 base 且修改了其中某个文件的其他分支,并附上与 `HEAD` 试合并的结果(不写入任何内容);对这些文件有未提交改动的其他 worktree(并行的 agent);以及在本分支开始之后修改了其中某个文件的 base 分支。每个发现都会成为 Gate 1 的一个问题,并在报告中记为一行 `Conflicts:`;agent 绝不会通过 merge 或 rebase 来解决它。脚本只读取本地 git 数据,因此没人推送或尚未 fetch 的分支是看不到的(`--fetch` 会先 fetch),未提交的改动只按文件名比较。最后一次提交早于 60 天的分支会被跳过(`--days N`)。
 - **在一个小型 Kotlin 示例上的观察结果(1.6.4):** 接口方法、实现、DI 模块和单元测试之间的关联都能找到,未被跟踪的文件也能找到。`operator fun invoke` 调用无法从 `invoke` 追踪(请查询类名);XML 中的 `android:onClick` 无法追踪。尚未在大型应用上测量,网络流量也尚未审计。
 
 ### 4.4. 项目配置(`.agentic/project.json`)

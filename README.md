@@ -296,6 +296,7 @@ Cursor reads no global rule file: paste `~/.cursor/rules/code-hygiene.mdc` (with
 - Agents use only `skills/guard-blast/scripts/cg.py` (`index`, `impact`, `callers`, `affected`, `find`). It turns off telemetry, update checks, the background daemon and binary downloads, and prints names, paths and line numbers only. The guard denies the raw CLI; Claude settings deny `mcp__codegraph`.
 - **Duplicate check.** Before `flow-task` or `flow-bug` adds a class, function or file, it runs `cg.py find "<name>"` and `cg.py find "<words for what it does>"`, opens any hit and reuses or extends it, and records a `Duplicates:` line per new symbol in the state file and the report. The search matches words, not meaning (`PriceFormatter` does not find `formatPrice`; `format price` does), so no hit is not proof: the flow then searches the text. Without CodeGraph the check runs on grep alone.
 - The index lives in `.codegraph/`, which ignores itself; no project file is changed.
+- **Conflict check (git only, no CodeGraph).** `flow-task` and `flow-bug` run `python3 skills/guard-blast/scripts/conflicts.py <files>` when the file list is known and again on the finished change. It lists every other branch that is ahead of the base and changes one of those files, with the result of a trial merge against `HEAD` (nothing is written); every other worktree with uncommitted changes to one of them (a parallel agent); and the base branch when it changed one of them after this branch started. A finding becomes a Gate 1 question and a `Conflicts:` line in the report; the agent never merges or rebases to resolve it. It reads local git data only, so a branch nobody pushed or one not fetched is not seen (`--fetch` fetches first), and uncommitted work is compared by file name only. Branches whose last commit is older than 60 days are skipped (`--days N`).
 - **Observed on a small Kotlin sample (1.6.4):** interface method, implementation, DI module and unit test links were found, as were untracked files. `operator fun invoke` calls are not traced from `invoke` (query the class name); XML `android:onClick` is not traced. Not yet measured on a large app, and network traffic has not been audited.
 
 ### 4.4. Project config (`.agentic/project.json`)
@@ -725,6 +726,7 @@ agentic-sdlc/
 ├── tests/
 │   ├── test_pre_tool_guard.py    # Unit tests for the guard hook and the settings merger (python3 -m unittest discover tests)
 │   ├── test_codegraph.py         # Unit tests for the CodeGraph wrapper and its guard rule
+│   ├── test_conflicts.py         # Unit tests for conflicts.py (branches, worktrees, moved base) and its skill wording
 │   ├── test_commit_policy.py     # Unit tests for the commit policy (user / agent), no attribution, review and negative-control wording
 │   ├── test_project_config.py    # Unit tests for .agentic/project.json, installed paths and the worktree initializer
 │   ├── test_context.py           # Unit tests for the context checker and the agent-config / global-change guards
@@ -749,7 +751,7 @@ agentic-sdlc/
     ├── code-domain/              # Clean Architecture domain logic extractor
     ├── test-hunter/              # Read-only root cause investigator
     ├── guard-blast/              # Blast radius & regression guard
-    │   └── scripts/cg.py         # CodeGraph wrapper (names and line numbers only)
+    │   └── scripts/cg.py         # CodeGraph wrapper (names and line numbers only); conflicts.py: files other branches and worktrees also change
     ├── test-author/              # Maestro YAML test flow generator & validator
     ├── test-runner/              # High-volume device test runner & monitor
     │   └── scripts/run-task.py   # Runs tasks.build / unit_test / lint / e2e for any stack or target, output kept in a log

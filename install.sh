@@ -44,8 +44,9 @@ Options:
                       (project: <dir>/.claude/settings.json, global: ~/.claude/settings.json; backed up first).
                       Without it Claude Code does NOT run the guard — see README §4.2.
   --git-hook          --project only: add a git pre-commit hook that runs the guard's file checks
-                      (secrets, domain imports, Maestro flows) on staged files. Needs no AI agent.
-                      An existing pre-commit hook is left alone; the line to add is printed.
+                      (secrets, domain imports, Maestro flows) on staged files, and a commit-msg hook
+                      that strips AI attribution lines from the message. Needs no AI agent.
+                      An existing hook of either name is left alone; the line to add is printed.
   --no-gitignore      --project only: do not append the artifact/secret ignore block to <dir>/.gitignore
   --stack <name>      --project only: android (default), ios, backend, web or other. Written to
                       .agentic/project.json when that file is created; it tells the flow skills which build and
@@ -310,15 +311,18 @@ install_git_hook() {
     echo "⚠️  --git-hook: git hooks for this repository live in $hooks_dir (core.hooksPath),"
     echo "   outside the project, so nothing was written there. To add the guard check, put this line in its pre-commit:"
     echo "      python3 -I $guard_rel --check || exit 1"
+    echo "   and, to strip AI attribution from commit messages, this line in its commit-msg:"
+    echo "      python3 -I $guard_rel --strip-attribution \"\$1\""
     return 0
   fi
+  mkdir -p "$hooks_dir"
+  install_commit_msg_hook "$hooks_dir/commit-msg" "$guard_rel"
   hook="$hooks_dir/pre-commit"
   if [[ -e "$hook" ]] && ! grep -qF "$GIT_HOOK_MARK" "$hook"; then
     echo "⚠️  $hook already exists and was left alone. To add the guard check, put this line in it:"
     echo "      python3 -I $guard_rel --check || exit 1"
     return 0
   fi
-  mkdir -p "$hooks_dir"
   cat > "$hook" <<'EOF'
 #!/bin/sh
 # agentic-sdlc pre-commit: the guard's file checks (secrets, domain imports, Maestro flows) on the staged files.
@@ -334,6 +338,32 @@ exit 0
 EOF
   chmod +x "$hook"
   echo "✅ Installed git pre-commit check            -> $hook"
+}
+
+# The commit-msg hook removes AI attribution lines (Co-Authored-By for an AI tool, "Generated with ...", session
+# links) from the message and lets the commit proceed. It covers what the guard cannot see: `-F <file>`, an editor.
+COMMIT_MSG_MARK="# agentic-sdlc commit-msg"
+install_commit_msg_hook() {
+  local hook="$1" guard_rel="$2"
+  if [[ -e "$hook" ]] && ! grep -qF "$COMMIT_MSG_MARK" "$hook"; then
+    echo "⚠️  $hook already exists and was left alone. To strip AI attribution, put this line in it:"
+    echo "      python3 -I $guard_rel --strip-attribution \"\$1\""
+    return 0
+  fi
+  cat > "$hook" <<'EOF'
+#!/bin/sh
+# agentic-sdlc commit-msg: removes AI attribution lines from the commit message; the commit then proceeds.
+command -v python3 >/dev/null 2>&1 || { echo "agentic-sdlc: python3 not found; AI attribution not stripped" >&2; exit 0; }
+for guard in .agents/hooks/scripts/pre-tool-guard.py .claude/hooks/scripts/pre-tool-guard.py .cursor/hooks/scripts/pre-tool-guard.py; do
+  if [ -f "$guard" ]; then
+    exec python3 -I "$guard" --strip-attribution "$1"
+  fi
+done
+echo "agentic-sdlc: guard script not found (re-run install.sh); AI attribution not stripped" >&2
+exit 0
+EOF
+  chmod +x "$hook"
+  echo "✅ Installed git commit-msg hook             -> $hook"
 }
 
 # Build artifacts (logcat, screenshots, UI dumps, issue reports) and secrets-adjacent caches must never be committed.

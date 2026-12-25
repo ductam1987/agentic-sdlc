@@ -14,11 +14,16 @@ Enforces hard rules before a tool executes:
    and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds more.
 6. [git-ownership-guard] Only the human creates commits: denies `git commit` and other commit-creating
    commands, asks before `git rebase` / `git pull`. With `"commit_policy": "agent"` in `.agentic/project.json`
-   a plain `git commit` passes and the rest (`--amend`, merge, cherry-pick, revert, am) asks instead.
+   a plain `git commit` of files staged by name passes. Staging everything (`git commit -a`, `git add -A|-u|.`)
+   is denied; `--amend`, merge, cherry-pick, revert, am, `--no-verify`, `-c core.hooksPath=`,
+   `git reset --soft|--mixed <ref>` and `git branch -D` ask.
 7. [codegraph-guard] Denies the raw `codegraph` CLI; agents go through `skills/guard-blast/scripts/cg.py`.
 8. [agent-config-guard] Asks before the agent edits what controls it: settings, hooks, MCP lists, installed rules
    and skill scripts, git hooks (and `core.hooksPath`); [project-config-guard] the same for `.agentic/project.json`.
+   Shell commands that write those files (`sed -i`, `>`, `tee`, `cp`, `mv`, `rm`) ask too; reading them does not.
 9. [global-change-guard] Asks before `curl ... | sh` and before `git config --global|--system` writes.
+10. [attribution-guard] Denies `git commit`, `gh pr create|edit` and `glab mr create|update` whose message, title
+   or body carries AI attribution (an AI `Co-Authored-By:` trailer, a "Generated with <tool>" line, a session link).
 
 Output protocol (auto-detected from the payload):
   - Claude Code (`tool_name` / `tool_input`): documented PreToolUse protocol. A veto is
@@ -29,9 +34,13 @@ Output protocol (auto-detected from the payload):
 Without an agent: `pre-tool-guard.py --check [FILE ...]` applies the file rules (secrets, domain imports, Maestro
 flows) to the staged files, or to the named files, prints one line per problem and exits 1 if there is any. The git
 pre-commit hook from `install.sh --git-hook` runs it. Questions the guard asks an agent (agent settings) are skipped.
+`pre-tool-guard.py --strip-attribution <message file>` removes AI attribution lines from a commit message; the
+commit-msg hook from `install.sh --git-hook` runs it, so it also covers `git commit -F <file>` and reused messages.
 
 Limits (regex guard, not a sandbox): obfuscated shell (`eval`, base64, variable indirection) and indirect reads
 (`grep -r` over a directory containing secrets) are not detected, nor are git aliases or `$VAR commit`.
+The attribution guard reads the command line only: a message in a file (`-F`, `--body-file`) or a reused one
+(`-C`, `--fill`) is not seen here. A script that writes agent settings (`python3 -c ...`) is not seen either.
 Pair it with `permissions.deny` rules.
 """
 
@@ -88,6 +97,36 @@ COMMIT_CREATING = {
     "revert": {"--no-commit", "-n", "--abort", "--quit"},
 }
 
+# `git commit` options whose value is the next word (so a message is never read as a flag)
+COMMIT_SHORT_VALUE_FLAGS = "mFCct"
+COMMIT_LONG_VALUE_FLAGS = {
+    "--message", "--trailer", "--author", "--date", "--file", "--reuse-message", "--reedit-message", "--fixup",
+    "--squash", "--cleanup", "--template", "--pathspec-from-file",
+}
+STAGE_ALL_PATHS = {".", "./", ":/", "*"}
+REV_EXPRESSION_RE = re.compile(r"[~^]|@\{")
+
+# --- Attribution guard ---------------------------------------------------------------------------------
+# One pattern list for the guard (deny) and for the commit-msg hook (strip). Every pattern must match a whole line.
+AI_TOOL = (r"(?:claude(?:[ -]code)?|(?:openai[ -])?codex|chatgpt|gemini(?:[ -]cli)?|(?:github[ -])?copilot"
+           r"|cursor(?:[ -]agent)?|antigravity)")
+# A tool name, optionally with a model and a version: `Claude`, `Claude Sonnet 5.6`, `Claude Opus 4.7 (1M context)`.
+AI_NAME = (AI_TOOL + r"(?:[ -](?:opus|sonnet|haiku|fable|mythos|pro|flash|ultra|gpt))?"
+           r"(?:[ -]?v?\d+(?:[.-]\d+)*)?(?:\s*\([^)]*\))?")
+AI_EMAIL = (r"(?:noreply@anthropic\.com|noreply@openai\.com|cursoragent@cursor\.com|copilot@github\.com"
+            r"|(?:\d+\+)?copilot(?:\[bot\])?@users\.noreply\.github\.com)")
+AI_TRAILER_RE = re.compile(
+    r"co-authored-by:\s*(?:[^<]*<\s*" + AI_EMAIL + r"\s*>|" + AI_NAME + r"\s*(?:<[^>]*>)?)", re.IGNORECASE)
+AI_TRAILER_ANYWHERE_RE = re.compile(r"co-authored-by:[^<\n]*<\s*" + AI_EMAIL + r"\s*>", re.IGNORECASE)
+AI_GENERATED_RE = re.compile(
+    r"[^\w\n]*generated (?:with|by)\s+\[?" + AI_NAME + r"\]?(?:\([^)]*\)?)?[\s.!]*", re.IGNORECASE)
+AI_SESSION_LINK_RE = re.compile(
+    r"(?:[\w-]+(?: [\w-]+)?:\s*)?<?https?://(?:claude\.ai/code/|chatgpt\.com/codex/|cursor\.com/agents)\S*",
+    re.IGNORECASE)
+REQUEST_COMMANDS = {"gh": ("pr", {"create", "edit"}), "glab": ("mr", {"create", "update"})}
+UNPARSEABLE_REQUEST_RE = re.compile(
+    r"\bgh\b[^;&|\n]*?\spr\s+(?:create|edit)\b|\bglab\b[^;&|\n]*?\smr\s+(?:create|update)\b")
+
 # --- Secrets guard -------------------------------------------------------------------------------------
 SENSITIVE_NAMES = {
     "keystore.properties",
@@ -133,6 +172,22 @@ AGENT_CONFIG_RE = re.compile(
 # A shell command that removes, replaces or disables a git hook (the pre-commit check from `install.sh --git-hook`).
 GIT_HOOK_TAMPER_RE = re.compile(
     r"(?:\b(?:rm|mv|cp|ln|chmod|tee|truncate|unlink|install)\b|\bsed\s+-i|>)[^;&|\n]*\.git/hooks\b"
+)
+# A shell command that writes what decides the agent's permissions: `.agentic/project.json`, agent settings,
+# installed hooks and rules. Reading them (`cat`, `jq`, `grep`, copying them elsewhere) does not match.
+_ARG_END = r"(?=[\"'\s;&|)]|$)"
+_CONFIG_PATH = (
+    r"(?:[^\s\"';&|>]*/)?(?:\.agentic(?:/project\.json|/)?"
+    r"|(?:\.claude|\.agents|\.gemini|\.cursor|\.codex)(?:/config)?"
+    r"(?:/(?:settings(?:\.local)?\.json|hooks\.json|mcp\.json|config\.toml|(?:hooks|rules)(?:/[^\s\"';&|)]*)?)|/)?"
+    r"|\.claude\.json|\.mcp\.json)" + _ARG_END
+)
+_BEFORE_ARG = r"[^;&|\n]*?[\s\"']"
+AGENT_CONFIG_WRITE_RE = re.compile(
+    r">>?\s*[\"']?(" + _CONFIG_PATH + r")"
+    r"|\b(?:rm|mv|tee|truncate|unlink)\b" + _BEFORE_ARG + r"(" + _CONFIG_PATH + r")"
+    r"|\b(?:sed|perl)\b[^;&|\n]*?\s-[A-Za-z]*i" + _BEFORE_ARG + r"(" + _CONFIG_PATH + r")"
+    r"|\b(?:cp|install|ln|rsync)\b" + _BEFORE_ARG + r"(" + _CONFIG_PATH + r")[\"']?\s*(?=[;&|\n)]|$)"
 )
 PIPE_TO_SHELL_RE = re.compile(r"\b(?:curl|wget)\b[^;&\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b")
 GIT_CONFIG_READ_WORDS = {"get", "list", "get-regexp", "get-all", "get-urlmatch"}
@@ -330,17 +385,117 @@ def runs_raw_codegraph(cmd: str) -> bool:
     return False
 
 
+def segment_git_calls(seg: list[str]):
+    """Yields (options before the subcommand, subcommand, args) for every git invocation in one simple command."""
+    for i, tok in enumerate(seg):
+        if os.path.basename(tok) != "git":
+            continue
+        j = i + 1
+        while j < len(seg) and seg[j].startswith("-"):
+            j += 2 if seg[j] in GIT_VALUE_OPTS else 1
+        if j < len(seg):
+            yield seg[i + 1 : j], seg[j], seg[j + 1 :]
+
+
 def git_calls(cmd: str):
     """Yields (subcommand, args) for every git invocation."""
     for seg in all_segments(cmd):
-        for i, tok in enumerate(seg):
-            if os.path.basename(tok) != "git":
-                continue
-            j = i + 1
-            while j < len(seg) and seg[j].startswith("-"):
-                j += 2 if seg[j] in GIT_VALUE_OPTS else 1
-            if j < len(seg):
-                yield seg[j], seg[j + 1 :]
+        for _, sub, rest in segment_git_calls(seg):
+            yield sub, rest
+
+
+def coarse_git_calls(cmd: str):
+    """For a command shlex cannot parse (an apostrophe in a heredoc): the words of each line before its first quote."""
+    for line in re.split(r"[;&|\n]", cmd):
+        yield from segment_git_calls(re.split(r"[\"'`$]", line, maxsplit=1)[0].split())
+
+
+def option_names(args: list[str], value_flags: str = "", long_value_flags=frozenset()) -> set[str]:
+    """Options before `--`: long names without `=value`, short ones letter by letter (`-am` gives `-a`, `-m`).
+    A letter in `value_flags` takes the rest of its word, or the next word, as its value."""
+    found: set[str] = set()
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg.startswith("--"):
+            found.add(arg.split("=", 1)[0])
+            skip = arg in long_value_flags
+        elif arg.startswith("-"):
+            for pos, letter in enumerate(arg[1:], start=2):
+                found.add("-" + letter)
+                if letter in value_flags:
+                    skip = pos == len(arg)
+                    break
+                if letter in "Su":  # -S<keyid>, -u<mode>: the value, when there is one, is attached
+                    break
+    return found
+
+
+def attribution_line(text: str, loose: bool = False) -> str:
+    """The first line of `text` that is AI attribution, or ''. `loose` is for raw shell text: quotes around the
+    line are ignored and an AI trailer counts wherever it sits on the line."""
+    for line in text.splitlines():
+        probe = line.strip(" \t\r\"')" if loose else None)
+        if probe and any(p.fullmatch(probe) for p in (AI_TRAILER_RE, AI_GENERATED_RE, AI_SESSION_LINK_RE)):
+            return probe
+        if loose and (found := AI_TRAILER_ANYWHERE_RE.search(line)):
+            return found.group(0)
+    return ""
+
+
+def message_words(seg: list[str], commits: bool):
+    """The words of a simple command that may hold a commit message or a pull request title/body."""
+    if commits:
+        for _, sub, rest in segment_git_calls(seg):
+            if sub in ("commit", "commit-tree"):
+                yield from rest
+    for i, tok in enumerate(seg):
+        noun, verbs = REQUEST_COMMANDS.get(os.path.basename(tok), ("", ()))
+        rest = seg[i + 1 :]
+        if noun in rest and rest[rest.index(noun) + 1 : rest.index(noun) + 2] and rest[rest.index(noun) + 1] in verbs:
+            yield from rest
+
+
+def check_attribution(cmd: str, commits: bool) -> None:
+    """Commit messages (when the agent may commit at all) and pull/merge request text carry no AI attribution."""
+    try:
+        hit = ""
+        for seg in all_segments(cmd):
+            for word in message_words(seg, commits):
+                hit = hit or attribution_line(re.sub(r"^--[\w-]+=", "", word))
+    except ValueError:
+        relevant = UNPARSEABLE_REQUEST_RE.search(cmd) or (commits and UNPARSEABLE_COMMIT_RE.search(cmd))
+        hit = attribution_line(cmd, loose=True) if relevant else ""
+    if hit:
+        reply(
+            "deny",
+            f"[attribution-guard] The message carries AI attribution (`{hit}`). Commits and pull requests in this "
+            "project name no AI tool: no `Co-Authored-By` for one, no \"Generated with\" line, no session link. "
+            "Remove that line and retry.",
+        )
+
+
+def strip_attribution(path: str) -> int:
+    """`--strip-attribution <file>` (commit-msg hook): removes AI attribution lines. Never blocks the commit."""
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as handle:
+            lines = handle.read().splitlines(keepends=True)
+        kept = [line for line in lines if not attribution_line(line)]
+        if len(kept) == len(lines):
+            return 0
+        text = re.sub(r"\n{3,}", "\n\n", "".join(kept)).rstrip() + "\n"  # no gap where the lines were
+        with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
+            handle.write(text)
+    except OSError as exc:
+        print(f"agentic-sdlc: commit message not checked for AI attribution ({exc.strerror})", file=sys.stderr)
+        return 0
+    removed = len(lines) - len(kept)
+    print(f"agentic-sdlc: removed {removed} AI attribution line{'s' if removed != 1 else ''} from the commit message",
+          file=sys.stderr)
+    return 0
 
 
 def agent_may_commit() -> bool:
@@ -359,16 +514,16 @@ def check_git_ownership(cmd: str) -> None:
     )
     agent = agent_may_commit()
     try:
-        calls = list(git_calls(cmd))
+        calls = [(opts, sub, rest) for seg in all_segments(cmd) for opts, sub, rest in segment_git_calls(seg)]
     except ValueError:  # unbalanced quotes: fall back to a coarse match rather than let it through
-        if UNPARSEABLE_COMMIT_RE.search(cmd):
-            if not agent:
+        if not agent:
+            if UNPARSEABLE_COMMIT_RE.search(cmd):
                 reply("deny", deny_reason.format("commit"))
-            # an apostrophe in a heredoc message lands here: only what a plain commit never contains asks
-            if "--amend" in cmd or "commit-tree" in cmd:
-                reply("force_ask", ask_reason.format("commit --amend"))
-        return
-    for sub, rest in calls:
+            return
+        calls = list(coarse_git_calls(cmd))  # an apostrophe in a heredoc message lands here
+    if agent:
+        check_agent_staging(calls)
+    for _, sub, rest in calls:
         flags = {a.split("=", 1)[0] for a in rest}
         if sub not in COMMIT_CREATING or COMMIT_CREATING[sub].intersection(flags):
             continue
@@ -376,12 +531,57 @@ def check_git_ownership(cmd: str) -> None:
             reply("deny", deny_reason.format(sub))
         if sub != "commit" or "--amend" in flags:
             reply("force_ask", ask_reason.format(f"{sub} --amend" if sub == "commit" else sub))
-    for sub, rest in calls:
+    if agent:
+        check_agent_bypass(calls)
+    for _, sub, rest in calls:
         if sub == "rebase" or (sub == "pull" and "--ff-only" not in rest):
             reply(
                 "force_ask",
                 f"[git-ownership-guard] `git {sub}` can create or rewrite commits. Requires explicit user confirmation.",
             )
+
+
+def check_agent_staging(calls: list) -> None:
+    """commit_policy `agent`: the agent stages the files it changed by name, never everything that happens to differ."""
+    for _, sub, rest in calls:
+        staged_all = ""
+        if sub == "commit":
+            names = option_names(rest, COMMIT_SHORT_VALUE_FLAGS, COMMIT_LONG_VALUE_FLAGS)
+            staged_all = next((flag for flag in ("-a", "--all") if flag in names), "")
+        elif sub == "add":
+            names = option_names(rest)
+            staged_all = next((flag for flag in ("-A", "--all", "-u", "--update") if flag in names), "")
+            staged_all = staged_all or next((a for a in rest if a in STAGE_ALL_PATHS), "")
+        if staged_all:
+            reply(
+                "deny",
+                f"[git-ownership-guard] `git {sub} {staged_all}` stages every changed file, including ones this task "
+                "did not touch (commit_policy is `agent`). Stage the files of this step by name "
+                "(`git add <file> ...`), then `git commit -m ...`.",
+            )
+
+
+def check_agent_bypass(calls: list) -> None:
+    """commit_policy `agent`: skipping the hooks, moving a branch back or deleting one needs the user's yes."""
+    reason = ""
+    for opts, sub, rest in calls:
+        words = [a for a in rest[: rest.index("--")] if not a.startswith("-")] if "--" in rest else [
+            a for a in rest if not a.startswith("-")]
+        if any("core.hookspath" in opt.lower() for opt in opts):
+            reason = "`git -c core.hooksPath=...` runs the command without this repository's git hooks"
+        elif sub == "commit" and {"-n", "--no-verify"} & option_names(rest, COMMIT_SHORT_VALUE_FLAGS, COMMIT_LONG_VALUE_FLAGS):
+            reason = "`git commit --no-verify` skips the pre-commit and commit-msg hooks"
+        elif sub == "reset" and "--hard" not in rest and words and (
+            ({"--soft", "--mixed"} & set(rest) and words[0] != "HEAD") or REV_EXPRESSION_RE.search(words[0])
+        ):
+            reason = f"`git reset {words[0]}` moves the branch back and drops commits from it"
+        elif sub == "branch":
+            names = option_names(rest)
+            if "-D" in names or ({"-d", "--delete"} & names and {"-f", "--force"} & names):
+                reason = "`git branch -D` deletes a branch even when its commits are not merged"
+        if reason:
+            reply("force_ask", f"[git-ownership-guard] {reason} (commit_policy is `agent`: only a plain "
+                               "`git commit` passes). Requires explicit user confirmation.")
 
 
 def destructive_command(cmd: str) -> str:
@@ -677,6 +877,10 @@ def check_run_command(args: dict, hook_data: dict) -> None:
     if not isinstance(cmd, str) or not cmd:
         reply("allow")
 
+    # 10. No AI attribution in a commit message or a pull request. Under the default policy a commit is refused
+    # below with its own reason, so only pull requests are read here.
+    check_attribution(cmd, commits=agent_may_commit())
+
     # 6. Commits belong to the user (checked first: a deny must win over any later "ask")
     check_git_ownership(cmd)
 
@@ -729,6 +933,15 @@ def check_run_command(args: dict, hook_data: dict) -> None:
             "force_ask",
             "[agent-config-guard] This changes or disables a git hook (the pre-commit check runs the guard's file "
             "rules). Confirm only if you asked for this change.",
+        )
+
+    config_write = AGENT_CONFIG_WRITE_RE.search(cmd)
+    if config_write:
+        reply(
+            "force_ask",
+            f"[agent-config-guard] This command writes to `{next(g for g in config_write.groups() if g)}`, which "
+            "controls the agent itself (commit policy, permissions, hooks, always-on rules). Confirm only if you "
+            "asked for this change.",
         )
 
     # 9. Changes that reach beyond this project
@@ -872,6 +1085,8 @@ def check_files(paths: list[str]) -> int:
 def main() -> None:
     if sys.argv[1:2] == ["--check"]:
         sys.exit(check_files(sys.argv[2:]))
+    if sys.argv[1:2] == ["--strip-attribution"]:
+        sys.exit(strip_attribution(sys.argv[2]) if len(sys.argv) == 3 else 2)
     try:
         hook()
     except Verdict as verdict:

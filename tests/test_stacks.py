@@ -158,6 +158,102 @@ class RunTask(ProjectCase):
         self.assertIn("timed out after 1s", proc.stdout)
 
 
+class Targets(ProjectCase):
+    config = {"stack": "android", "tasks": {"lint": "echo root-lint"}, "targets": [
+        {"name": "app", "path": "android", "stack": "android", "tasks": {"unit_test": "echo APP-TESTS"}},
+        {"name": "ios", "path": "ios/", "stack": "ios", "tasks": {"unit_test": "echo IOS-TESTS"}},
+        {"name": "web", "path": "web", "stack": "web", "tasks": {"unit_test": "pwd; echo WEB-TESTS", "e2e": "git push"}},
+        {"name": "api", "path": "server/api", "tasks": {"assemble": "echo API-BUILD"}},
+        {"name": "bad name", "path": "x"}, {"name": "out", "path": "../elsewhere"}, {"name": "web", "path": "dup"}, "junk",
+    ]}
+
+    def setUp(self):
+        super().setUp()
+        for folder in ("android", "ios", "web", "server/api"):
+            (self.root / folder).mkdir(parents=True)
+
+    def run_task(self, *args):
+        return subprocess.run([sys.executable, "-I", str(RUN_TASK), *args], cwd=self.root, capture_output=True, text=True,
+                              env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
+
+    def log(self, pattern):
+        return next((self.root / ".agentic/runs").glob(pattern)).read_text()
+
+    def test_target_task_runs_in_the_target_folder_with_its_own_log(self):
+        proc = self.run_task("unit_test", "--target", "web")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertRegex(proc.stdout.strip(), r"^PASS web:unit_test \(\d+s\) · log: \.agentic/runs/web-unit_test-[\d-]+\.log$")
+        log = self.log("web-unit_test-*.log")
+        self.assertIn(str(self.root / "web") + "\n", log)
+        self.assertIn("WEB-TESTS", log)
+        self.assertEqual(self.run_task("unit_test", "--target", "ios").returncode, 0)
+        self.assertIn("IOS-TESTS", self.log("ios-unit_test-*.log"))
+
+    def test_target_build_falls_back_to_assemble(self):
+        self.assertEqual(self.run_task("build", "--target", "api").returncode, 0)
+
+    def test_target_never_borrows_a_command_from_the_top_level_or_another_target(self):
+        proc = self.run_task("lint", "--target", "web")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("`tasks.lint` is empty for target `web`", proc.stdout)
+
+    def test_top_level_task_still_runs_without_a_target(self):
+        proc = self.run_task("lint")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("PASS lint", proc.stdout)
+
+    def test_missing_top_level_task_names_the_targets(self):
+        proc = self.run_task("unit_test")
+        self.assertEqual(proc.returncode, 2)
+        for word in ("--target", "app", "ios", "web", "api"):
+            self.assertIn(word, proc.stdout)
+
+    def test_unknown_target_is_refused(self):
+        proc = self.run_task("unit_test", "--target", "desktop")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("no target named `desktop`", proc.stdout)
+        self.assertEqual(self.run_task("unit_test", "--target", "out").returncode, 2)
+
+    def test_guard_still_vets_a_target_command(self):
+        self.assertEqual(self.run_task("e2e", "--target", "web").returncode, 3)
+
+    def test_targets_lists_stacks_and_owners_of_named_files(self):
+        proc = self.run_task("targets", "web/src/a.ts", "server/api/main.go", "ios/App.swift", "docs/x.md",
+                             str(self.root / "android/app/Main.kt"))
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        lines = {line.split(" · ")[0]: line for line in proc.stdout.splitlines()}
+        self.assertIn("stack android · path android/ · 1 file: android/app/Main.kt", lines["app"])
+        self.assertIn("stack ios · path ios/ · 1 file: ios/App.swift", lines["ios"])
+        self.assertIn("stack web · path web/ · 1 file: web/src/a.ts", lines["web"])
+        self.assertIn("stack android · path server/api/ · 1 file: server/api/main.go", lines["api"])  # inherits the top-level stack
+        self.assertIn("docs/x.md", lines["(no target)"])
+        self.assertEqual(proc.stdout.count("skipped"), 4, proc.stdout)
+
+    def test_targets_defaults_to_the_changed_files(self):
+        git(self.root, "init", "-q")
+        (self.root / "web" / "a.ts").write_text("x")
+        (self.root / "plans").mkdir()
+        (self.root / "plans" / "note.md").write_text("x")
+        proc = self.run_task("targets")
+        self.assertIn("1 file: web/a.ts", proc.stdout)
+        self.assertNotIn("(no target)", proc.stdout)
+
+    def test_nested_target_wins_over_its_parent(self):
+        (self.root / ".agentic" / "project.json").write_text(json.dumps({"targets": [
+            {"name": "all", "path": ".", "stack": "backend"}, {"name": "web", "path": "web", "stack": "web"}]}))
+        out = self.run_task("targets", "web/a.ts", "main.go").stdout
+        self.assertIn("web · stack web · path web/ · 1 file: web/a.ts", out)
+        self.assertIn("all · stack backend · path ./ · 1 file: main.go", out)
+
+    def test_project_without_targets_reports_one_default_line(self):
+        (self.root / ".agentic" / "project.json").write_text(json.dumps({"stack": "ios"}))
+        proc = self.run_task("targets")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("default · stack ios · path ./", proc.stdout)
+        (self.root / ".agentic" / "project.json").write_text("{}")
+        self.assertIn("default · stack android", self.run_task("targets").stdout)
+
+
 class InstallerAndWorktree(unittest.TestCase):
     def install(self, project, *flags):
         return subprocess.run(["bash", str(ROOT / "install.sh"), "--project", str(project), "--target", "claude",
@@ -175,6 +271,11 @@ class InstallerAndWorktree(unittest.TestCase):
             self.assertEqual(json.loads((pathlib.Path(d) / ".agentic/project.json").read_text())["stack"], "android")
         with tempfile.TemporaryDirectory() as d:
             self.assertNotEqual(self.install(pathlib.Path(d), "--stack", "cobol").returncode, 0)
+        for stack in ("ios", "other"):
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(self.install(pathlib.Path(d), "--stack", stack).returncode, 0, stack)
+                config = json.loads((pathlib.Path(d) / ".agentic/project.json").read_text())
+                self.assertEqual((config["stack"], config["targets"]), (stack, []))
 
     def test_installed_runner_finds_the_installed_guard(self):
         with tempfile.TemporaryDirectory() as d:
@@ -209,7 +310,8 @@ class SkillWording(unittest.TestCase):
     def test_flow_skills_branch_on_stack(self):
         for name in ("flow-task", "flow-bug"):
             text = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
-            for phrase in ("## Stack", "run-task.py build|unit_test|lint|e2e", "never guess a command"):
+            for phrase in ("## Stack", "run-task.py build|unit_test|lint|e2e", "never guess a command",
+                           "run-task.py targets", "--target <name>", "`ios`"):
                 self.assertIn(phrase, text, name)
         self.assertIn("## Not an Android project?", (ROOT / "skills/test-runner/SKILL.md").read_text(encoding="utf-8"))
         self.assertIn("domain_rules", (ROOT / "skills/code-domain/SKILL.md").read_text(encoding="utf-8"))

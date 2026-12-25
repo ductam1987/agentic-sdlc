@@ -1,6 +1,6 @@
 ---
 name: flow-bug
-description: One-command bug workflow for a single Jira bug — Understand → Fix → Prove → Report (→ Feedback), with the user speaking only at 3 gates. Never commits; the user does. Checks fire on the shape of the fix, and every run ends with a retro that feeds gotcha candidates back into the skills. Chains existing skills (test-hunter, guard-blast, test-author, test-runner, ship-mr) under the always-on code-hygiene rule and loops review → fix → device check on its own. Resumable from plans/<TICKET>/flow-bug.md.
+description: One-command bug workflow for a single Jira bug — Understand → Fix → Prove → Report (→ Feedback), with the user speaking only at 3 gates. Never commits unless the project's commit_policy is agent. Checks fire on the shape of the fix, and every run ends with a retro that feeds gotcha candidates back into the skills. Chains existing skills (test-hunter, guard-blast, test-author, test-runner, ship-mr) under the always-on code-hygiene rule and loops review → fix → device check on its own. Resumable from plans/<TICKET>/flow-bug.md.
 when_to_use: Invoke explicitly with /flow-bug <TICKET> (or "/flow-bug resume <TICKET>"). Do NOT auto-trigger.
 disable-model-invocation: true
 ---
@@ -15,13 +15,26 @@ hard rule below says to ask.
 
 ## Stack
 
-Read `stack` in `.agentic/project.json` first (empty = `android`).
+Run `python3 skills/test-runner/scripts/run-task.py targets <files this ticket touches>` first (no files = the changed files). It reads `.agentic/project.json` and prints one line per target: its name, `stack`, folder and the files it owns.
+
+- **One stack for the whole project:** a single `default` line; its stack is the top-level `stack` (empty = `android`).
+- **Several platforms in one repository** (`targets`: an Android app, an iOS app, a web client, a server ...): the stack is decided per file, never per repository. Record the targets this ticket touches in the state file (`Targets: <name> (<stack>), ...`) and apply the matching branch below to each one separately. A file listed under `(no target)` is a Gate 1 question; do not pick a stack for it.
+
+Then, for each target:
 
 - **`android`:** follow this skill as written.
-- **Any other stack (`backend`, `web`, ...):** the phases, gates and state file stay the same; only the tools change.
-  - Build, unit tests, lint and end-to-end tests run through `python3 skills/test-runner/scripts/run-task.py build|unit_test|lint|e2e`. It runs `tasks.<name>` from the config and prints one line, plus the tail of the output on failure. A task that is not configured is reported as "not run"; never guess a command.
-  - Where this skill says "on device", prove with `tasks.e2e` instead: write the test in the project's own framework, next to the existing tests, one test per acceptance line, and run it with `run-task.py e2e`. Skip `test-author`, `suite-runner.py`, Maestro and every APK or emulator step.
+- **Any other stack (`ios`, `backend`, `web`, `other` ...):** the phases, gates and state file stay the same; only the tools change.
+  - Build, unit tests, lint and end-to-end tests run through `python3 skills/test-runner/scripts/run-task.py build|unit_test|lint|e2e`, with `--target <name>` when the project has targets. It runs `tasks.<name>` of that target inside its folder and prints one line, plus the tail of the output on failure. A task that is not configured is reported as "not run"; never guess a command, and never borrow another target's.
+  - Where this skill says "on device", prove with `tasks.e2e` instead: write the test in the project's own framework (XCUITest, Playwright, an API test ...), next to the existing tests, one test per acceptance line, and run it with `run-task.py e2e`. Skip `test-author`, `suite-runner.py`, Maestro and every APK or emulator step.
   - The fail-first reproduction, the negative control and the loop limit still apply.
+- **A ticket that crosses targets** (an API change plus its clients): every target is proven with its own tools, the provider before its consumers, and the report lists the result per target. The size limits of this skill count the whole diff, not each target.
+
+## Commit policy
+
+Read `commit_policy` in `.agentic/project.json` (`rules/code-hygiene.md` §5).
+
+- **Empty or `user` (default):** this skill never stages or commits. Follow it as written: where it says "the user commits", print the commands and stop.
+- **`agent`:** the gates and the report stay the same. Where this skill says "the user commits" (Gate 3 and Phase 5), wait for the user's approval at that point, then stage the reported files by name, run a plain `git commit` with the drafted message yourself and show `git log -1 --stat`. Never commit before that approval, never with AI attribution, and never push, amend, merge or rebase: print the push command for the user.
 
 ## State — `plans/<TICKET>/flow-bug.md`
 
@@ -30,6 +43,7 @@ Create on first run; read it first on every run. It is the resume point. Layout:
 ```markdown
 # <TICKET> flow bug
 Phase: 1|2|3|4|5   Gate passed: 0|1|2|3   Track: fast|full   Branch: <name>   Base: <branch>
+Targets: <name> (<stack>), ...   ← only when the project has `targets` (see Stack)
 ## Root cause      ← phase 1, ≤6 bullets
 ## Decision        ← gate 1, the user's words + any PM ruling id
 ## Fix-shape checks ← phase 1 step 6 (b–d): the checks that fired and their tables
@@ -49,7 +63,7 @@ recorded phase. Never redo a passed gate.
 ## Phase 1 — Understand (no code changes)
 
 1. Ticket: read the Jira issue (read-only). The branch name gives the ticket when none is passed.
-2. Root cause: spawn the `test-hunter` agent with the ticket text and the suspected area. Keep its
+2. Root cause: run the `test-hunter` skill in a read-only subagent (in this session when the harness has no subagent tool) with the ticket text and the suspected area. Keep its
    DIAGNOSIS, including `Files this fix touches`. On NEEDS-INFO, carry its questions to Gate 1 and
    re-spawn it with the answers. **At most 2 NEEDS-INFO rounds**: still unclear after round 2 →
    list what is unknown and stop. Never fix blind.
@@ -130,20 +144,31 @@ Repeat until a round keeps no finding (max 3 rounds; a 4th needs the user):
    d. AC-1 (the repro) must now pass; all regression flows must also pass.
    e. **Negative control** — each line added for this ticket that guards new behaviour (not a line
       that checks an adjacent flow is unchanged) runs once on unfixed code: the base build, or the
-      fix reverted locally and restored right after (check `git diff`). The fix is uncommitted: set it
-      aside with `git stash push -- <fix files>` and restore it with `git stash pop`; never use
-      `git checkout`/`git restore` on those files. It must fail at its check,
+      fix reverted locally and restored right after (check `git diff`). The fix is uncommitted, so set it
+      aside as a patch file inside this worktree's git folder and restore it from there:
+      ```bash
+      P="$(git rev-parse --git-dir)/agentic-negative-control.patch"
+      git diff HEAD -- <fix files> > "$P" && git apply -R "$P"    # the tree is now unfixed
+      # ... run the line: it must fail ...
+      git apply "$P" && git diff HEAD -- <fix files> | diff - "$P" && rm "$P"    # no output = restored exactly
+      ```
+      A fix file that is new (untracked) is not in the patch: move it into the same git folder and move it
+      back. If the restore prints a difference, stop and show it; the patch file is still there.
+      Never `git stash` (every worktree and session of a repository shares one stash list, so a `pop` can
+      take another session's entry) and never `git checkout`/`git restore` on those files. It must fail at its check,
       not at its precondition. Log both runs. A unit test for new behaviour gets the same treatment.
    f. New device flows: a precondition and the check fail with different messages, and no
       precondition depends on timing. Hold the state deterministically (fixture, offline, paused
       loader) instead of racing an animation, a network call or a timer.
 2. Review, in three parts:
    a. `ship-mr` Step 1–2 (review + gate, no MR text yet).
-   b. **Independent** (Full track, or any fix where a fix-shape check fired) — spawn the
-      `code-reviewer` agent with only the diff (`git diff "$(git merge-base <base> HEAD)"` plus the
+   b. **Independent** (Full track, or any fix where a fix-shape check fired, or a fix that crosses targets) — spawn
+      a reviewer subagent with a fresh context (the `code-reviewer` agent when the harness has one, otherwise a general-purpose subagent given this brief: "review this diff for correctness bugs against the expected result; report each finding with file, line and a failing scenario; do not edit files") with only the diff (`git diff "$(git merge-base <base> HEAD)"` plus the
       content of new files from `git ls-files --others --exclude-standard`), the ticket's expected
       result and the **Fix-shape checks** tables. Don't give it the diagnosis or the Decision, so it
-      isn't anchored on them. Its findings go through step 3 like any other.
+      isn't anchored on them. Its findings go through step 3 like any other. No subagent tool in this
+      harness → write `Independent review: not run (<reason>)` in the Loop log and the report; never
+      present the self-review as independent.
    c. **Claim check** — every code comment and commit-message line that states a cause or a source
       ("X is created by Y", "Z never runs here") cites a line read in this session. Otherwise fix it
       or delete it.
@@ -181,7 +206,7 @@ follow the e2e skill's data rule. Resume the loop with the answers.
 ### 🚦 Gate 3 — hand-off
 
 Print, for the user to run: `git add <files>`, `git commit` (with the suggested message) and the push
-command (with `-o merge_request.create` and target), then the MR text. The user commits and pushes.
+command (with `-o merge_request.create` and target), then the MR text. The user commits and pushes (`commit_policy: agent`: see Commit policy; the push is still the user's).
 
 ## Phase 5 — Review feedback (after Gate 3)
 
@@ -197,7 +222,7 @@ command (with `-o merge_request.create` and target), then the MR text. The user 
   `--open-terminal`. No hand-driven Maestro/adb sessions, no full-screen screenshots.
 - The Loop log and MR testing section record only what actually ran. A skipped step is written as
   skipped, with the reason.
-- Never write to Jira; never stage, commit or push; never type credentials or create accounts.
+- Never write to Jira; never stage, commit or push (staging and a plain commit only under `commit_policy: agent`, see Commit policy); never type credentials or create accounts.
 - Outward effects (send, publish, delete real records) only on the user's yes, only to recipients
   the user named.
 - Logs never contain email addresses or other PII — exception type, ids only.

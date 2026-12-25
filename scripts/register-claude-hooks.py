@@ -7,6 +7,8 @@ This merges `hooks/claude-settings.snippet.json` into the target file:
   - idempotent: a previous guard hook (command containing `pre-tool-guard.py`) is replaced, never duplicated
   - non-destructive: every other key/hook/permission already in the file is kept, including other hooks that
     share a group with an old guard entry (except `attribution`, set to empty so commits/PRs carry no AI signature)
+  - follows the project's commit policy: with `"commit_policy": "agent"` in `<project>/.agentic/project.json` the
+    `Bash(git commit *)` deny rule is left out, and removed if an earlier run added it (never with --global)
   - safe: the original is copied to `<file>.bak-<timestamp>` first; invalid JSON aborts with no change; the file
     keeps its permissions, and a symlinked settings file is updated through the link
 
@@ -26,6 +28,7 @@ import shutil
 import sys
 
 MARKER = "pre-tool-guard.py"
+COMMIT_DENY = "Bash(git commit *)"
 SNIPPET = pathlib.Path(__file__).resolve().parent.parent / "hooks" / "claude-settings.snippet.json"
 
 
@@ -59,7 +62,16 @@ def without_guard(groups: list) -> list:
     return kept
 
 
-def merge(settings: dict, snippet: dict, global_scope: bool) -> dict:
+def agent_may_commit(settings_file: pathlib.Path) -> bool:
+    """True when the project that owns `<project>/.claude/settings.json` sets `"commit_policy": "agent"`."""
+    try:
+        config = json.loads((settings_file.parent.parent / ".agentic" / "project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(config, dict) and config.get("commit_policy") == "agent"
+
+
+def merge(settings: dict, snippet: dict, global_scope: bool, allow_commit: bool = False) -> dict:
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         sys.exit("❌ settings.json has a non-object \"hooks\" value. Nothing was changed.")
@@ -82,8 +94,10 @@ def merge(settings: dict, snippet: dict, global_scope: bool) -> dict:
     if not isinstance(deny, list):
         sys.exit("❌ settings.json \"permissions.deny\" is not a list. Nothing was changed.")
     for rule in snippet["permissions"]["deny"]:
-        if rule not in deny:
+        if rule not in deny and not (allow_commit and rule == COMMIT_DENY):
             deny.append(rule)
+    if allow_commit and COMMIT_DENY in deny:
+        deny.remove(COMMIT_DENY)
     settings["attribution"] = dict(snippet["attribution"])
     return settings
 
@@ -97,7 +111,8 @@ def main() -> None:
 
     target = pathlib.Path(args.settings).expanduser().resolve()  # through a symlink to the real file
     snippet = json.loads(SNIPPET.read_text(encoding="utf-8"))
-    merged = merge(load_json(target), snippet, args.global_scope)
+    allow_commit = not args.global_scope and agent_may_commit(target)
+    merged = merge(load_json(target), snippet, args.global_scope, allow_commit)
     text = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
 
     if args.dry_run:
@@ -122,6 +137,8 @@ def main() -> None:
         os.chmod(tmp, mode)  # settings can hold API keys in `env`: never widen a 600 file
     os.replace(tmp, target)
     print(f"   🛡️  Guard hook + deny-list registered, commit/PR attribution disabled, in {target}")
+    if allow_commit:
+        print(f"      commit_policy is `agent`: `{COMMIT_DENY}` is not in the deny-list; the guard still asks before amend, merge and push.")
     print("      Verify inside Claude Code with `/hooks` and `/permissions`.")
 
 

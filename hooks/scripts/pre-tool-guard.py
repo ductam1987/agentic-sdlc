@@ -13,7 +13,8 @@ Enforces hard rules before a tool executes:
 5. [secrets-guard] Blocks reading/editing signing & credential files (keystore/secrets/google-services/.env/...)
    and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds more.
 6. [git-ownership-guard] Only the human creates commits: denies `git commit` and other commit-creating
-   commands, asks before `git rebase` / `git pull`.
+   commands, asks before `git rebase` / `git pull`. With `"commit_policy": "agent"` in `.agentic/project.json`
+   a plain `git commit` passes and the rest (`--amend`, merge, cherry-pick, revert, am) asks instead.
 7. [codegraph-guard] Denies the raw `codegraph` CLI; agents go through `skills/guard-blast/scripts/cg.py`.
 8. [agent-config-guard] Asks before the agent edits what controls it: settings, hooks, MCP lists, installed rules
    and skill scripts, git hooks (and `core.hooksPath`); [project-config-guard] the same for `.agentic/project.json`.
@@ -342,20 +343,39 @@ def git_calls(cmd: str):
                 yield seg[j], seg[j + 1 :]
 
 
+def agent_may_commit() -> bool:
+    """`"commit_policy": "agent"` in the project config. Anything else, or no config, keeps commits with the user."""
+    return project_config().get("commit_policy") == "agent"
+
+
 def check_git_ownership(cmd: str) -> None:
     deny_reason = (
         "[git-ownership-guard] Only the user creates commits (blocked: `git {}`). Do not retry or work around it. "
         "Report the changed files, test results and a suggested commit message; the user runs the commit."
     )
+    ask_reason = (
+        "[git-ownership-guard] `git {}` rewrites history or creates a commit the agent did not write "
+        "(commit_policy is `agent`: only a plain `git commit` passes). Requires explicit user confirmation."
+    )
+    agent = agent_may_commit()
     try:
         calls = list(git_calls(cmd))
     except ValueError:  # unbalanced quotes: fall back to a coarse match rather than let it through
         if UNPARSEABLE_COMMIT_RE.search(cmd):
-            reply("deny", deny_reason.format("commit"))
+            if not agent:
+                reply("deny", deny_reason.format("commit"))
+            # an apostrophe in a heredoc message lands here: only what a plain commit never contains asks
+            if "--amend" in cmd or "commit-tree" in cmd:
+                reply("force_ask", ask_reason.format("commit --amend"))
         return
     for sub, rest in calls:
-        if sub in COMMIT_CREATING and not COMMIT_CREATING[sub].intersection(a.split("=", 1)[0] for a in rest):
+        flags = {a.split("=", 1)[0] for a in rest}
+        if sub not in COMMIT_CREATING or COMMIT_CREATING[sub].intersection(flags):
+            continue
+        if not agent:
             reply("deny", deny_reason.format(sub))
+        if sub != "commit" or "--amend" in flags:
+            reply("force_ask", ask_reason.format(f"{sub} --amend" if sub == "commit" else sub))
     for sub, rest in calls:
         if sub == "rebase" or (sub == "pull" and "--ff-only" not in rest):
             reply(

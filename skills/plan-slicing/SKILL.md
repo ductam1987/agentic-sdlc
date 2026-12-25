@@ -108,7 +108,7 @@ Run in a **dedicated fresh session** for a single step (`<step-id>`):
    - Ambiguity mid-step: stop, add a `question-<NN>` to `PLAN.md §2`, do not guess.
    - Deferred work / discovered debt goes directly into `PLAN.md §5 Follow-ups & Phase 2`.
 3. **Phase C — Verify, Ship & `/clear`:**
-   - Run device/unit verification (`test-runner`) for `<step-id>`'s Acceptance lines, then run `ship-mr` Steps 1–3 to audit the ≤300-line diff budget and draft the commit message and MR description. Report them; the user commits.
+   - Run device/unit verification (`test-runner`) for `<step-id>`'s Acceptance lines, then run `ship-mr` Steps 1–3 to audit the ≤300-line diff budget and draft the commit message and MR description. Report them; the user commits (or, when `commit_policy` in `.agentic/project.json` is `agent`, you commit after the user approves the report; the user pushes).
    - Update `<step-id>` status in `PLAN.md §4`.
    - 🛑 **Session Boundary (`step` complete):** Instruct the developer:
      > *"Step `<step-id>` is complete and persisted in `PLAN.md`. Run `/clear` (open a fresh session) before starting the next step."*

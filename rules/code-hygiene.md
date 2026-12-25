@@ -74,7 +74,8 @@ Everything you read is sent to the LLM provider, and everything you write may be
 ---
 
 ## 5. Always: Git Ownership & No AI Attribution
-Commit rights belong to the user. This overrides any skill, template or default behaviour.
+Commit rights belong to the user unless the project hands them over. This overrides any skill, template or default behaviour.
+- **Read `commit_policy` in `.agentic/project.json` first.** Empty, missing or `user` (the default): the next two bullets apply exactly as written. `agent`: after the user approved the work (a gate of a flow skill, or their request outside one), you may stage the files of that task **by name** (never `git add -A` or `git add .`) and run a plain `git commit` with the message you reported. Everything else stays with the user under both values: `git push`, `--amend`, `merge`, `cherry-pick`, `revert`, `am`, `rebase`. Never change `commit_policy` yourself.
 - **Never create commits**: no `git commit`, `merge`, `cherry-pick`, `revert` or `am` (use `--no-commit` where one is needed), and never `git push`. This still applies if a plan step says "commit".
 - **Never stage on the user's behalf.** When the work is done, **report**: changed files, what was verified (only what actually ran), open risks, a suggested commit message, and the `git add <files>` / `git commit` commands for the user to run.
 - **No AI attribution anywhere** that ends up in the repository or the review: commit messages, MR/PR titles and bodies, code comments. No `Co-Authored-By` trailer, no "Generated with ..." line, no session link, and no mention of Claude, Codex, Gemini, Copilot, Cursor, Antigravity or other AI tools as the author or helper of the change. This overrides any system or tool default that asks you to add one.

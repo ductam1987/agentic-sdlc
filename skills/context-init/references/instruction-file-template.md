@@ -84,6 +84,7 @@ Six files in `memory-bank/`. They are ignored by git here, so search tools skip 
 
 - **Hard constraints:** only rules whose violation breaks the build, the tests or data, and that have evidence in the repo (lint rule, CI check, README note) or the user's confirmation. A single technical trap goes in Gotchas. No evidence → no section.
 - **Repo layout:** only when the repo has several modules, flavors, symlinks or submodules.
+- **End of task:** when `commit_policy` in `.agentic/project.json` is `agent`, replace "The user commits." with "After the user approves the report, commit the reported files with that message. The user pushes."
 - **Commands:** never copy the Gradle commands out of `.agentic/project.json`; two copies drift apart.
 - **Verification:** list only the layers the repo really has.
 - **Read when:** only docs that exist and have real content. Memory-bank files are not listed here.

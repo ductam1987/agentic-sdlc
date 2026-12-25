@@ -41,7 +41,7 @@ Check the following before approving readiness to ship:
 
 ## Step 3: Draft MR & Commit Message (Report)
 
-Draft the commit message and MR description according to this standard, and print them in chat. **Do not run `git add`, `git commit` or `git push`** - the user does (`rules/code-hygiene.md` §5). Neither text may contain AI attribution: no `Co-Authored-By`, no "Generated with ...", no session link, no mention of Claude, Codex or any other AI tool.
+Draft the commit message and MR description according to this standard, and print them in chat. **Do not run `git add`, `git commit` or `git push`** - the user does (`rules/code-hygiene.md` §5). The one exception: when `commit_policy` in `.agentic/project.json` is `agent`, after the user approves this report, stage the reported files by name and run a plain `git commit` with this message; the push stays with the user. Neither text may contain AI attribution: no `Co-Authored-By`, no "Generated with ...", no session link, no mention of Claude, Codex or any other AI tool.
 
 ### 1. Commit Message (Conventional Commits)
 ```text

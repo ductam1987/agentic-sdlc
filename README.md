@@ -3,7 +3,7 @@
 > 🌐 **Language:** **English** | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **Architecture & Case Studies:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
-> **A production-grade, language-agnostic engineering harness for fullstack teams — Android, backend and web today, iOS planned.** Android ships with the deepest tooling (on-device Maestro runner); other stacks plug in through `.agentic/project.json` (§4.6).  
+> **A production-grade, language-agnostic engineering harness for fullstack teams — Android, iOS, backend and web, alone or together in one repository.** Android ships with the deepest tooling (on-device Maestro runner); other stacks plug in through their own commands in `.agentic/project.json`, and a repository with several platforms lists each one as a target (§4.6).  
 > Powered by **11 Specialized SDLC Agent Skills**, **1 Always-On Core Rule (`rules/code-hygiene.md`)**, and **1 Zero-Token PreToolUse Hook (`hooks/hooks.json`)**—built to turn AI coding assistants from unpredictable code generators into disciplined, regression-free mobile engineering partners.
 
 ---
@@ -82,7 +82,7 @@ LLMs can forget instructions when context grows; Python scripts do not. Runs in 
 - **`[domain-purity-guard]`:** Denies any file write/edit inside `/domain/` that introduces `import android.*` or `import androidx.*`. For other languages, list the folder and the banned modules under `domain_rules` in `.agentic/project.json` (§4.6).
 - **`[maestro-static-gate]`:** Denies `.maestro/**/*.yaml` writes/edits that violate `ac-NN-<slug>.yaml` naming, use hardcoded coordinate taps (`point: x, y`), or omit assertions.
 - **`[command-safety-guard]`:** Denies raw `maestro test` CLI invocations (enforcing `suite-runner.py` to prevent context bleed) and forces explicit user confirmation (`force_ask`) on destructive Git/ADB commands (`git reset --hard`, `git push --force`, `adb uninstall`).
-- **`[git-ownership-guard]`:** Only you create commits. Denies `git commit` and other commit-creating commands (`merge`, `cherry-pick`, `revert`, `am` without `--no-commit`), asks before `git rebase` / `git pull`. Skills end with a report, a suggested commit message without any AI attribution, and the commands for you to run. With `--register-hooks`, Claude Code's own commit/PR attribution is disabled too (`attribution` in `settings.json`).
+- **`[git-ownership-guard]`:** Only you create commits. Denies `git commit` and other commit-creating commands (`merge`, `cherry-pick`, `revert`, `am` without `--no-commit`), asks before `git rebase` / `git pull`. Skills end with a report, a suggested commit message without any AI attribution, and the commands for you to run. With `--register-hooks`, Claude Code's own commit/PR attribution is disabled too (`attribution` in `settings.json`). **Opt-in:** with `"commit_policy": "agent"` in `.agentic/project.json` (§4.4) a plain `git commit` passes; `--amend`, `merge`, `cherry-pick`, `revert`, `am` and `git push` ask you first.
 - **`[multi-device-guard]`:** Denies un-isolated `./gradlew ... install...` executions when $\ge 2$ emulators/devices are active without `ANDROID_SERIAL`, preventing cross-deployment collisions between parallel agents.
 - **`[secrets-guard]`:** Denies reading/editing `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, plus credentials common to other stacks (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, SSH private keys, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), and asks before any shell command that mentions them. `secret_paths` in `.agentic/project.json` adds project-specific names.
 - **`[agent-config-guard]`:** Asks before the agent edits what controls it: `settings.json` / `settings.local.json`, `hooks.json`, MCP lists (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), the installed rules, hook and skill scripts under `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`, and git hooks (writing or removing `.git/hooks/*`, changing `core.hooksPath`). Without it an agent could switch the guard off with one file write.
@@ -105,7 +105,7 @@ LLMs can forget instructions when context grows; Python scripts do not. Runs in 
 | **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` or CLI | Test (Execution) | High-volume test runner with live ANSI terminal streaming, failure snapshots, and 0-token-bleed presets. |
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | Flow (Orchestration) | Complete bug lifecycle orchestrator (Understand $\to$ Fix $\to$ Prove $\to$ Report) with 3 human review gates. |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | Flow (Orchestration) | Standalone sprint task orchestrator (Understand $\to$ Build $\to$ Prove $\to$ Report) without an upfront contract. |
-| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Delivery) | Audits git diffs against test evidence & verified claims; drafts conventional commit messages and MR bodies (never commits). |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Delivery) | Audits git diffs against test evidence & verified claims; drafts conventional commit messages and MR bodies (commits only when `commit_policy` is `agent`, §4.4). |
 | **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | Onboard (Context) | Writes the project instruction file and a six-file, size-budgeted memory bank from the real code; project files only, checked for secrets. |
 
 ---
@@ -246,8 +246,12 @@ chmod +x install.sh
 # Or install only for Antigravity (.agents/)
 ./install.sh --project /path/to/your-android-app --target agy
 
-# A backend or web repository: record the stack so the flow skills use run-task.py instead of the device runner (§4.6)
-./install.sh --project /path/to/your-service --target claude --stack backend
+# An iOS, backend or web repository: record the stack so the flow skills use run-task.py instead of the device runner (§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend   # or ios | web | other
+# Several platforms in one repository: install once at the repository root, then list them under "targets" (§4.6)
+
+# Let the agent run `git commit` itself after a gate you approved (default: only you commit, §4.4)
+./install.sh --project /path/to/your-android-app --target claude --register-hooks --commit-policy agent
 
 # Or install only for Claude Code (.claude/)
 ./install.sh --project /path/to/your-android-app --target claude
@@ -303,10 +307,12 @@ Cursor reads no global rule file: paste `~/.cursor/rules/code-hygiene.mdc` (with
 | `apk_glob` | `--install` picks the newest APK matching this, relative to the project root | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
 | `tasks.build` (or `tasks.assemble`) / `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | The commands skills run in place of `./gradlew assembleDebug` / `testDebugUnitTest` / a linter; `tasks.e2e` only on non-Android stacks | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | The guard, on top of its built-in list. `name/` = that folder anywhere in a path; anything else is a glob on the file name | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+| `commit_policy` | The guard, the always-on rule and the flow skills. `user` (default, also when empty): the agent never stages or commits. `agent`: after you approve a gate, the agent stages the reported files by name and runs a plain `git commit`; push, amend, merge, cherry-pick and revert still need your yes | `"agent"` |
 
 - Without `apk_glob`, `--install` stops when debug APKs of more than one variant exist, since the newest one may point at production.
 - The guard asks before an agent edits this file. Shell edits are not detected.
-- `stack`, `tasks.build`, `tasks.e2e` and `domain_rules` are described in §4.6. `tasks.assemble` is still read as the build command.
+- **`commit_policy`** is opt-in (`install.sh --commit-policy agent` writes it into a new config). With `agent`, re-run `install.sh ... --register-hooks` after changing it: the settings script then leaves `Bash(git commit *)` out of Claude Code's deny-list. A global install (`--global`) always keeps that deny rule, so remove it by hand there. The agent commits only after the gate you approved, never pushes, and adds no AI attribution. On Cursor and Codex nothing enforces this; there it is rule text only.
+- `stack`, `tasks.build`, `tasks.e2e`, `domain_rules` and `targets` are described in §4.6. `tasks.assemble` is still read as the build command.
 - Copied skills name their scripts by the installed path (`.claude/skills/...`). With `--symlink` the docs keep the repo path `skills/...`.
 
 ### 4.5. Project context: instruction file & memory bank (`/context-init`)
@@ -333,20 +339,20 @@ Design choices (all of them keep the change inside the project):
 - **Backups cannot be committed.** `context.py backup` moves old files into `<git-dir>/agentic-backup/<timestamp>/`.
 - **Limits.** The secret scan is a pattern heuristic, not a proof. Writing the files is done by the agent from the code it read, so review them once; the check cannot tell whether a statement is true.
 
-### 4.6. Stacks other than Android (backend, web)
+### 4.6. Stacks other than Android (iOS, backend, web) and several platforms in one repository
 
-Android is the stack this toolkit was built for and the only one with a device runner. Backend and web repositories get the parts that do not depend on a device:
+Android is the stack this toolkit was built for and the only one with a device runner. iOS, backend and web code gets the parts that do not depend on an Android device:
 
-| Part | Android | Backend / web |
+| Part | Android | iOS / backend / web |
 |---|---|---|
 | Always-on rule, guard (commits, secrets, agent config, global changes) | ✅ | ✅ |
 | `plan-feature`, `plan-slicing`, `test-hunter`, `guard-blast`, `ship-mr`, `context-init` | ✅ | ✅ (examples are Android-flavoured) |
 | `flow-task`, `flow-bug` | ✅ on device | ✅ with `tasks.e2e` in place of the device steps |
 | `code-domain` | ✅ Kotlin references | Workflow applies; language references are not written yet |
 | `test-author`, `suite-runner.py`, `device.py` (Maestro, adb) | ✅ | ❌ not used |
-| iOS | — | ❌ not supported yet (no simulator runner) |
+| iOS simulator runner (an equivalent of `suite-runner.py`) | — | ❌ not written; iOS is proven with `tasks.e2e` (for example XCUITest through `xcodebuild test`) |
 
-Set it up in `.agentic/project.json` (`install.sh --stack backend|web` writes the first line):
+Set it up in `.agentic/project.json` (`install.sh --stack ios|backend|web|other` writes the first line):
 
 ```json
 {
@@ -364,14 +370,56 @@ Set it up in `.agentic/project.json` (`install.sh --stack backend|web` writes th
 }
 ```
 
-- **`stack`** tells `flow-task` / `flow-bug` which tools apply. Empty means `android`.
+- **`stack`** tells `flow-task` / `flow-bug` which tools apply: `android` uses the device runner, every other value (`ios`, `backend`, `web`, `other`) uses `tasks.*`. Empty means `android`.
 - **`tasks.*`** are run through one script, whatever the build tool is (npm, pytest, go, mvn, gradle ...):
   ```bash
-  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [--target <name>] [-- <extra args>]
   ```
   The full output goes to `.agentic/runs/<task>-<time>.log`; the agent sees `PASS` / `FAIL` and, on failure, the last 40 lines. A task left empty is reported as not configured (exit 2) and is never guessed.
 - **The configured command passes through the guard first.** If the guard would deny it or ask about it (a commit, a push, a secret file), `run-task.py` does not run it (exit 3).
 - **`domain_rules`** makes the domain-purity guard work in any language: a write into `path` that imports a listed module is refused. A name matches a whole module or a prefix before `.` or `/` (`express` does not match `express-validator`; `org.springframework` matches `org.springframework.web`).
+#### Several platforms in one repository (`targets`)
+
+One top-level `stack` fits a repository with one platform. When the repository holds more (an Android app, an iOS app, a web client, a server), list each one under `targets`. The stack is then decided by the folder a file lives in, so a web or Go bug is no longer asked for a Maestro proof and an Android change still gets one:
+
+```json
+{
+  "stack": "android",
+  "app_pkg": "com.acme.tracker",
+  "apk_glob": "android/app/build/outputs/apk/dev/debug/*.apk",
+  "targets": [
+    { "name": "android", "path": "android", "stack": "android",
+      "tasks": { "build": "./gradlew :app:assembleDevDebug", "unit_test": "./gradlew :app:testDevDebugUnitTest", "lint": "./gradlew detekt" } },
+    { "name": "ios", "path": "ios", "stack": "ios",
+      "tasks": { "build": "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "unit_test": "xcodebuild test -scheme App -only-testing:AppTests -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "e2e": "xcodebuild test -scheme App -only-testing:AppUITests -destination 'platform=iOS Simulator,name=iPhone 16'" } },
+    { "name": "web", "path": "web", "stack": "web",
+      "tasks": { "build": "npm run build", "unit_test": "npm test --silent", "lint": "npm run lint", "e2e": "npx playwright test" } },
+    { "name": "api", "path": "server", "stack": "backend",
+      "tasks": { "build": "go build ./...", "unit_test": "go test ./...", "lint": "golangci-lint run" } }
+  ],
+  "domain_rules": [
+    { "path": "web/src/domain/", "forbid_imports": ["react", "next"] },
+    { "path": "server/internal/domain", "forbid_imports": ["github.com/gin-gonic/gin", "database/sql"] },
+    { "path": "ios/App/Domain/", "forbid_imports": ["UIKit", "SwiftUI"] }
+  ]
+}
+```
+
+```bash
+python3 skills/test-runner/scripts/run-task.py targets                    # each target, its stack, and the changed files it owns
+python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # which target owns a file
+python3 skills/test-runner/scripts/run-task.py unit_test --target web     # runs that target's command inside web/
+```
+
+- **A target** needs a `name` (letters, digits, `_`, `.`, `-`) and a `path` inside the project; `stack` defaults to the top-level one and `tasks` has the same four keys. The deepest matching folder owns a file, so a target at `"."` can catch everything else. An entry that cannot be used is skipped and reported by `run-task.py targets`.
+- **A target's command runs in the target's folder** and its log is `.agentic/runs/<target>-<task>-<time>.log`. `--target` never falls back to the top-level `tasks` or to another target: an empty task is reported as not configured.
+- **Without `--target`** the top-level `tasks` are used, as before, so they can hold a command for the whole repository. If that task is empty and targets exist, the script lists the target names instead of running anything.
+- **`flow-task` / `flow-bug`** start with `run-task.py targets`, record the targets a ticket touches and apply the Android or the generic branch to each. A file that no target owns is asked about at Gate 1.
+- **What stays top-level:** `app_pkg`, `splash_activity` and `apk_glob` (the device runner drives one Android app per repository; `apk_glob` and `.maestro/` are relative to the repository root), `secret_paths`, and `domain_rules`, which were already per folder.
+- **Not covered.** There is no simulator runner for iOS and no browser runner for web: those are proven by the project's own `tasks.e2e`. Choosing the tools per target is done by the skill text, so it is as reliable as the agent following it; `run-task.py` itself only refuses a target or task that is not configured. One Android app per repository is assumed. Cross-platform frameworks (Flutter, React Native, KMP) have not been tried: use `other` with their own commands.
+
 - **Limits.** Import detection is a line pattern (`import`, `from`, `using`, `use`, `#include`, `require(`, a bare quoted path as in a Go import block); a line holding only a quoted module name can be flagged by mistake, and dynamic imports are not seen. Files such as `application.yml` or `appsettings.json` are not treated as secrets because they usually hold ordinary settings; add yours to `secret_paths`.
 
 ### 4.7. Other agents (Cursor, Codex, ChatGPT) and no agent at all
@@ -548,7 +596,7 @@ Below are the exact triggers, syntax, arguments, inputs, and outputs for all 11 
 ---
 
 ### 5.8. `flow-bug` — End-to-End Bug Lifecycle Orchestrator
-- **When to Use:** For single-command, complete resolution of a Jira bug (Diagnose $\to$ Fix $\to$ Prove $\to$ Report; you commit).
+- **When to Use:** For single-command, complete resolution of a Jira bug (Diagnose $\to$ Fix $\to$ Prove $\to$ Report; you commit, unless `commit_policy` is `agent`, §4.4).
 - **Trigger / Commands:**
   ```bash
   # Start bug resolution
@@ -559,11 +607,13 @@ Below are the exact triggers, syntax, arguments, inputs, and outputs for all 11 
   ```
 - **Inputs:** Jira ticket ID or defect title.
 - **Outputs:** Stateful tracking file `plans/<TICKET>/flow-bug.md`, verified code fix, and ready-to-merge branch.
+- **Checks it runs on its own:** a negative control (each new check is run once on the unfixed code and must fail; the fix is set aside as a patch file in the worktree's git folder, never with `git stash`, whose list is shared by all worktrees) and, on the Full track, an independent review by a subagent that sees only the diff. A harness without subagents reports `Independent review: not run`.
+- **Several platforms:** the tools are chosen per target (§4.6).
 
 ---
 
 ### 5.9. `flow-task` — Autonomous Standalone Sprint Task Orchestrator
-- **When to Use:** For single-command resolution of an isolated mid-sprint feature or enhancement ticket without an upfront `CONTRACT.md` (Understand $\to$ Build $\to$ Prove $\to$ Report; you commit).
+- **When to Use:** For single-command resolution of an isolated mid-sprint feature or enhancement ticket without an upfront `CONTRACT.md` (Understand $\to$ Build $\to$ Prove $\to$ Report; you commit, unless `commit_policy` is `agent`, §4.4). Limits: up to about 600 changed lines, 300 per step; larger work goes through `/plan-feature` and `/plan-slicing`. Every Sliced step, and any Fast step that crosses targets, changes stored data or touches auth, payments or permissions, gets an independent review by a subagent that sees only the diff.
 - **Trigger / Commands:**
   ```bash
   # Start standalone task
@@ -667,10 +717,10 @@ agentic-sdlc/
 ├── tests/
 │   ├── test_pre_tool_guard.py    # Unit tests for the guard hook and the settings merger (python3 -m unittest discover tests)
 │   ├── test_codegraph.py         # Unit tests for the CodeGraph wrapper and its guard rule
-│   ├── test_commit_policy.py     # Unit tests for the no-commit / no-attribution policy
+│   ├── test_commit_policy.py     # Unit tests for the commit policy (user / agent), no attribution, review and negative-control wording
 │   ├── test_project_config.py    # Unit tests for .agentic/project.json, installed paths and the worktree initializer
 │   ├── test_context.py           # Unit tests for the context checker and the agent-config / global-change guards
-│   ├── test_stacks.py            # Unit tests for non-Android stacks: secrets, domain_rules, run-task.py
+│   ├── test_stacks.py            # Unit tests for non-Android stacks and targets: secrets, domain_rules, run-task.py
 │   ├── test_no_agent.py          # Unit tests for pre-tool-guard.py --check, the pre-commit hook and the Cursor / Codex targets
 │   ├── test_guard_fixes.py       # Guard false positives and gaps, odd payloads, the settings merger
 │   ├── test_install_fixes.py     # Installer --git-hook limits, global paths, the worktree initializer
@@ -693,7 +743,7 @@ agentic-sdlc/
     │   └── scripts/cg.py         # CodeGraph wrapper (names and line numbers only)
     ├── test-author/              # Maestro YAML test flow generator & validator
     ├── test-runner/              # High-volume device test runner & monitor
-    │   └── scripts/run-task.py   # Runs tasks.build / unit_test / lint / e2e for any stack, output kept in a log
+    │   └── scripts/run-task.py   # Runs tasks.build / unit_test / lint / e2e for any stack or target, output kept in a log
     ├── flow-bug/                 # End-to-end bug lifecycle orchestrator
     ├── flow-task/                # Standalone sprint task orchestrator (without CONTRACT.md)
     ├── ship-mr/                  # Diff auditor & Merge Request description author

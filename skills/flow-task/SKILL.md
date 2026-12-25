@@ -65,6 +65,7 @@ Targets: <name> (<stack>), ...            ← only when the project has `targets
    - Read-only scan of the target area in the repository.
    - Extract the **Implicit Contract**: exact class names, methods, ViewModels, `UiState`, `Intent`, UseCases, Repositories, and Navigation routes already in the codebase.
    - **Iron Rule:** Never invent duplicate abstractions or new wrapper interfaces when existing signatures suffice.
+   - **Duplicate check** (`guard-blast` → Duplicate check): for every class, function or file this ticket plans to add, run `python3 skills/guard-blast/scripts/cg.py index`, then `cg.py find "<name>"` and `cg.py find "<words for what it does>"`. A hit is opened and reused or extended; no hit is not proof, so search the text too. Record one `Duplicates:` line per planned symbol under **Implicit Contract**.
 3. **Blast Radius & Scope Lock (via `guard-blast`):**
    - **🟢 Direct Impact (Strict Allowlist):** 2–5 files directly created or modified. Any file outside this list fails the scope check.
    - **🟡 Downstream Impact (Consumers):** Adjacent screens/observers that consume modified state/classes.
@@ -85,7 +86,7 @@ Targets: <name> (<stack>), ...            ← only when the project has `targets
 
 ### 🚦 Gate 1 — Direction & Scope
 
-Present: Implicit Contract summary, Allowlist files, selected Track, Step Ladder, Acceptance lines, and Open Questions.
+Present: Implicit Contract summary with its `Duplicates:` lines, Allowlist files, selected Track, Step Ladder, Acceptance lines, and Open Questions.
 Wait for user decision. Record user response under **Decision & Step Ladder**.
 
 ---
@@ -98,6 +99,7 @@ Wait for user decision. Record user response under **Decision & Step Ladder**.
    - Invoke `code-domain` to extract pure Kotlin UseCases into `/domain/` (enforced pure by `pre-tool-guard.py`). Skip for pure UI/CRUD tasks.
 4. **Implementation under `rules/code-hygiene.md`:**
    - Code strictly the current step.
+   - A class or function that was not in the Gate 1 plan gets the Duplicate check before you write it; add its `Duplicates:` line to the state file.
    - Apply YAGNI & Simplify: flatten nesting with guard clauses, strip debug logs and speculative params.
 5. **Scope Check:** Run `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` (ignore `plans/`, `.maestro/`) against the Direct Impact Allowlist. Max 300 lines diff (excluding `res/`), counted with `run-task.py size`.
 6. **Unit Tests & Decoupled Compile:**
@@ -123,6 +125,7 @@ Repeat until a round keeps no finding (max 3 rounds):
 2. **Review & Diff Audit:**
    - Audit diff against ≤ 300-line budget via `ship-mr` Step 1–2.
    - **Claim Check:** Every comment or commit message stating a cause cites a line read in this session.
+   - **Duplicate audit:** every class or function the diff adds has a `Duplicates:` line. One without it is checked now with `cg.py find`; a real duplicate is a kept finding.
    - **Independent** (every step on the Sliced track, and any Fast step that crosses targets, changes stored data or its format, or touches auth, payments or permissions): spawn a reviewer subagent with a fresh context (the `code-reviewer` agent when the harness has one, otherwise a general-purpose subagent given this brief: "review this diff for correctness bugs against the expected result; report each finding with file, line and a failing scenario; do not edit files") with only the diff (`git diff "$(git merge-base <base> HEAD)"` plus the content of new files from `git ls-files --others --exclude-standard`) and the **Acceptance** lines. Do not give it the Implicit Contract or the Decision, so it is not anchored on them. Each finding gets the two questions before any change: *who needs this and what breaks without it?* (no concrete answer → drop it, log why) and *what is the risk of changing it?* (high → carry to Gate 2). No subagent tool in this harness → write `Independent review: not run (<reason>)` in the Loop Log and the report; never present the self-review as independent.
 3. **Finding Resolution:** Fix kept findings, re-run unit tests, and append to **Loop Log**.
    *(Sliced track: when a step passes, report it with a suggested commit message and stop. Start the next step only after the user says it is committed and `git status` confirms it; under `commit_policy: agent`, after the user approves the step and you committed it.)*
@@ -135,7 +138,7 @@ Present: Diff line count, unit test results, live test proof from `suite-runner.
 
 ## Phase 4 — Report (no staging, no commit)
 
-1. **Report:** Changed files, test results, open risks, and the `guard-blast` line `CodeGraph: used ...` / `CodeGraph: skipped (<reason>)`.
+1. **Report:** Changed files, test results, open risks, the `Duplicates:` lines, and the `guard-blast` line `CodeGraph: used ...` / `CodeGraph: skipped (<reason>)`.
 2. **Draft Text:** Via `ship-mr` Step 3: suggested commit message scoped to ticket (e.g. `feat(checkout): add voucher bottom sheet (#APP-105)`) and MR body with testing checkboxes filled with device proof. No AI attribution.
 3. **State Update:** Mark Phase 4, Gate 2 passed in `plans/<TICKET>/flow-task.md`.
 4. **Retro:** For unexpected gotchas, record candidate in `.agents/gotcha-candidates.md`.

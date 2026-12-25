@@ -109,3 +109,13 @@ Use it to **widen** the Downstream Impact list and the regression matrix after t
    - Never drop a file grep found, and never build the Allowlist from the graph alone.
 6. Never run `codegraph` directly or register its MCP server.
 7. **Always report one line:** `CodeGraph: used (<symbols queried>, <files it added>)` or `CodeGraph: skipped (<reason>)`.
+
+### Duplicate check (before adding a class, function or file)
+
+Run it for every symbol a plan or a diff adds, so new code does not repeat something the project already has.
+
+1. `cg.py find "<name>"`, then `cg.py find "<two or three words for what it does>"`. The search matches words, not meaning: `PriceFormatter` does not find `formatPrice`, `format price` does. `--kind class|function|method` narrows the list, `--limit N` lengthens it.
+2. A hit → open the file and read the symbol. Reuse or extend it. Add a new one only with a stated reason (different contract, different layer), and name the existing one in that reason.
+3. No hit, or exit 3 (CodeGraph unavailable) → not proof that nothing exists. Search the text for the name and its verbs (`grep -rn`), including XML, DI modules and generated code the graph does not index.
+4. Record one line per new symbol: `Duplicates: <new symbol> → reuse <path:line>` or `Duplicates: <new symbol> → new (searched: "<words>", "<words>"; nothing equivalent)`.
+5. Limit: two pieces of code that do the same job under unrelated names are not found by any search. Reading the target area is still required.

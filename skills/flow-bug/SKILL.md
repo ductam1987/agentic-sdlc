@@ -121,6 +121,10 @@ Show: the repro result, root cause (≤6 bullets), the track and why, **Blast Ra
    that actually ran and their counts. Zero classes, or only unrelated ones (quarantine, filter
    mismatch) → say so; don't record it as a baseline.
 3. Implement the Decision following `rules/code-hygiene.md` ("Why"-only comments, verified claims).
+   **Duplicate check** (both tracks; `guard-blast` → Duplicate check): before adding a class, function or helper, run
+   `python3 skills/guard-blast/scripts/cg.py index`, then `cg.py find "<name>"` and `cg.py find "<words for what it does>"`.
+   A hit is opened and reused or extended; no hit is not proof, so search the text too. Record one line per new
+   symbol in **Loop log**: `Duplicates: <symbol> → reuse <path:line>` or `→ new (searched: ...)`. A fix that adds no symbol records `Duplicates: none added`.
 4. **YAGNI & Simplify gate on the diff** (`rules/code-hygiene.md` §3) — remove anything nobody needs today:
    - logging no one reads, log-only interface methods, speculative params/flags/abstractions;
    - new public API that only tests call;
@@ -191,8 +195,8 @@ follow the e2e skill's data rule. Resume the loop with the answers.
 
 ## Phase 4 — Report (no staging, no commit)
 
-1. Report: the files changed for this fix, test results, open risks, and the line `CodeGraph: used ...` /
-   `CodeGraph: skipped (<reason>)` (Fast track: skipped, no blast-radius step). Leave agent configuration files out.
+1. Report: the files changed for this fix, test results, open risks, the `Duplicates:` lines, and the line `CodeGraph: used ...` /
+   `CodeGraph: skipped (<reason>)` (Fast track: no blast-radius step, so it counts as used only when the Duplicate check ran). Leave agent configuration files out.
 2. Draft text: `ship-mr` Step 3 (commit message with the ticket in scope + MR body), testing section from
    the e2e results — every box ticked or explicitly marked not run with the reason. No AI attribution.
 3. Update the state file: Phase 4, Gate 2 passed.

@@ -28,6 +28,14 @@ elif args[0] == "init":
     os.makedirs(".codegraph", exist_ok=True); pathlib.Path(".codegraph/codegraph.db").touch()
 elif args[0] == "sync":
     sys.exit(int(os.environ.get("FAKE_SYNC_EXIT", "0")))
+elif args[0] == "query":
+    found = lambda kind, name, path, **extra: {{"node": dict(hit(name, path), kind=kind, qualifiedName="app::" + name, **extra), "score": 9.0}}
+    rows = [] if "Nothing" in args else [
+        found("class", "DiscountCalculator", "app/pricing/DiscountCalculator.kt"),
+        found("file", "DiscountCalculator.kt", "app/pricing/DiscountCalculator.kt"),
+        found("method", "applyDiscount", "app/pricing/DiscountCalculator.kt", signature="(total: Double): Double"),
+        found("function", "helper", ".claude/skills/x.py"), found("import", "Discount", "app/cart/Cart.kt")]
+    print("not json" if "Broken" in args else json.dumps(rows))
 elif "Missing" in args:
     print('Symbol "Missing" not found')
 elif args[0] == "affected":
@@ -119,6 +127,30 @@ class Wrapper(unittest.TestCase):
             self.assertIn(name, sent)
         self.assertIn("FooTest.kt", proc.stdout)
 
+    def test_find_lists_existing_symbols_without_source(self):
+        self.cg("index")
+        proc = self.cg("find", "discount calculator", "--kind", "class", "--limit", "5")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.commands()[-2:], ["sync", "query"])
+        sent = [c["args"] for c in self.calls() if c["args"][0] == "query"][0]
+        self.assertEqual(sent[:2], ["query", "discount calculator"])
+        for flag, value in (("--kind", "class"), ("--limit", "5")):
+            self.assertEqual(sent[sent.index(flag) + 1], value)
+        self.assertIn("--json", sent)
+        lines = proc.stdout.splitlines()
+        self.assertIn("DiscountCalculator  [class]  app/pricing/DiscountCalculator.kt:3", lines)
+        self.assertIn("applyDiscount  [method]  app/pricing/DiscountCalculator.kt:3  (total: Double): Double", lines)
+        self.assertEqual(len(lines), 2, proc.stdout)  # no file / import rows, no agent tooling
+        self.assertNotIn("SECRET-SOURCE", proc.stdout)
+
+    def test_find_without_a_match_is_not_proof(self):
+        self.cg("index")
+        proc = self.cg("find", "Nothing")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("not proof", proc.stdout)
+        self.assertEqual(self.cg("find", "Broken").returncode, 1)
+        self.assertEqual(self.cg("find", "Nothing", FAKE_SYNC_EXIT="1").returncode, 3)
+
     def test_only_graph_subcommands_exist(self):
         for sub in ("node", "explore", "context", "query", "install", "upgrade", "telemetry"):
             self.assertEqual(self.cg(sub, "x").returncode, 2, sub)
@@ -161,6 +193,14 @@ class SkillWording(unittest.TestCase):
             files = [root] if root.is_file() else [p for p in root.rglob("*") if p.is_file() and p.suffix != ".pyc"]
             for f in files:
                 self.assertNotIn("gitnexus", f.read_text(encoding="utf-8").lower(), str(f))
+
+    def test_flows_check_for_an_existing_symbol_before_adding_one(self):
+        for rel in ("skills/guard-blast/SKILL.md", "skills/flow-task/SKILL.md", "skills/flow-bug/SKILL.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            for phrase in ("cg.py find", "Duplicate check", "not proof"):
+                self.assertIn(phrase, text, f"{rel}: {phrase}")
+        for rel in ("skills/flow-task/SKILL.md", "skills/flow-bug/SKILL.md"):
+            self.assertIn("Duplicates:", (ROOT / rel).read_text(encoding="utf-8"), rel)
 
     def test_reports_state_whether_codegraph_ran(self):
         for rel in ("skills/guard-blast/SKILL.md", "skills/flow-task/SKILL.md", "skills/flow-bug/SKILL.md"):

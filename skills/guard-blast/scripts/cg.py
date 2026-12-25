@@ -5,6 +5,7 @@
   cg.py impact <symbol> [--file F] [--depth N]  what is affected by changing a symbol
   cg.py callers <symbol> [--file F]             direct callers
   cg.py affected [files...]                     test files affected (default: uncommitted + untracked files)
+  cg.py find <name or words> [--kind K] [--limit N]   existing symbols, to reuse one before adding a duplicate
 
 Why a wrapper: the raw tool can print file contents (`node`, `explore`), edit agent configs (`install`),
 send telemetry and download binaries. This runs one pinned version with those off and prints only
@@ -35,6 +36,7 @@ OFFLINE_ENV = {
 }
 # Agent tooling and worktree copies are not part of the app.
 SKIPPED_PREFIXES = (".claude/", ".agents/", ".worktrees/", ".maestro/")
+NOT_A_SYMBOL = {"file", "import", "export", "module", "namespace", "package"}
 HINT = f"Continue with grep. (Install: npm install -g {PACKAGE}@{PINNED_VERSION})"
 
 
@@ -84,7 +86,7 @@ class CodeGraph:
         if proc.returncode != 0:
             fail(EXIT_UNAVAILABLE, f"indexing failed. Continue with grep.\n{(proc.stderr or proc.stdout)[-1500:]}")
 
-    def query(self, *args: str) -> dict:
+    def query(self, *args: str, shape: type = dict):
         if not self.indexed:
             fail(EXIT_USAGE, "no index. Run `cg.py index` first.")
         self.refresh()
@@ -93,7 +95,7 @@ class CodeGraph:
             data = json.loads(proc.stdout)
         except ValueError:
             data = None
-        if proc.returncode != 0 or not isinstance(data, dict):
+        if proc.returncode != 0 or not isinstance(data, shape):
             fail(EXIT_NO_RESULT, f"{proc.stdout.strip()[:200] or 'no usable result'} — fall back to grep.")
         return data
 
@@ -107,6 +109,21 @@ def format_rows(rows: list) -> list[str]:
             continue
         links = ",".join(row.get("relationships") or [])
         lines.append(f"{row.get('name')}  [{row.get('kind')}]  {path}:{row.get('startLine')}  {links}".rstrip())
+    return lines
+
+
+def format_found(rows: list) -> list[str]:
+    """Search hits as name, kind, location and signature. Files, imports and agent tooling are left out."""
+    lines = []
+    for row in rows:
+        node = row.get("node") if isinstance(row, dict) else None
+        if not isinstance(node, dict) or node.get("kind") in NOT_A_SYMBOL:
+            continue
+        path = str(node.get("filePath", ""))
+        if path.startswith(SKIPPED_PREFIXES):
+            continue
+        signature = str(node.get("signature") or "").splitlines()[0:1]
+        lines.append(f"{node.get('name')}  [{node.get('kind')}]  {path}:{node.get('startLine')}  {''.join(signature)}".rstrip())
     return lines
 
 
@@ -130,6 +147,10 @@ def main() -> None:
         if name == "impact":
             p.add_argument("--depth", type=int, default=3)
     sub.add_parser("affected").add_argument("files", nargs="*")
+    p = sub.add_parser("find")
+    p.add_argument("search")
+    p.add_argument("--kind")
+    p.add_argument("--limit", type=int, default=15)
     opts = ap.parse_args()
 
     cg = CodeGraph()
@@ -149,6 +170,13 @@ def main() -> None:
             return
         tests = cg.query("affected", *files).get("affectedTests") or []
         print("\n".join(tests) if tests else "No test found — not proof that none is needed.")
+        return
+
+    if opts.command == "find":
+        args = ["query", opts.search, "--limit", str(opts.limit)] + (["--kind", opts.kind] if opts.kind else [])
+        lines = format_found(cg.query(*args, shape=list))
+        print("\n".join(lines) if lines else
+              "No existing symbol matches — not proof that none exists. Try other words, then search the text.")
         return
 
     args = [opts.command, opts.symbol]

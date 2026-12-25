@@ -290,7 +290,8 @@ Cursor는 전역 규칙 파일을 읽지 않습니다. `~/.cursor/rules/code-hyg
 
 - **설치:** `npm install -g @colbymchenry/codegraph@1.6.4` (이 버전만 허용됩니다). 래퍼는 `~/.local/node/bin`도 탐색합니다.
 - **`codegraph install`을 실행하지 마세요**(MCP 서버, `CLAUDE.md`/`AGENTS.md`의 섹션, 자동 허용 권한을 추가합니다). `curl | sh` 설치 프로그램도 사용하지 마세요.
-- 에이전트는 `skills/guard-blast/scripts/cg.py`(`index`, `impact`, `callers`, `affected`)만 사용합니다. 이 래퍼는 텔레메트리, 업데이트 확인, 백그라운드 데몬, 바이너리 다운로드를 끄고, 이름, 경로, 줄 번호만 출력합니다. 가드는 원시 CLI를 거부하며, Claude 설정은 `mcp__codegraph`를 거부합니다.
+- 에이전트는 `skills/guard-blast/scripts/cg.py`(`index`, `impact`, `callers`, `affected`, `find`)만 사용합니다. 이 래퍼는 텔레메트리, 업데이트 확인, 백그라운드 데몬, 바이너리 다운로드를 끄고, 이름, 경로, 줄 번호만 출력합니다. 가드는 원시 CLI를 거부하며, Claude 설정은 `mcp__codegraph`를 거부합니다.
+- **중복 검사.** `flow-task`나 `flow-bug`는 클래스, 함수, 파일을 추가하기 전에 `cg.py find "<이름>"`과 `cg.py find "<하는 일을 나타내는 몇 단어>"`를 실행하고, 찾은 항목을 열어 재사용하거나 확장한 뒤, 새 심볼마다 `Duplicates:` 줄을 상태 파일과 보고서에 기록합니다. 검색은 의미가 아니라 단어로 일치합니다(`PriceFormatter`로는 `formatPrice`를 찾지 못하고 `format price`로는 찾습니다). 따라서 결과가 없다고 해서 없다는 증거는 아니며, 그 경우 flow는 텍스트도 검색합니다. CodeGraph가 없으면 이 검사는 grep만으로 수행됩니다.
 - 인덱스는 스스로를 무시하도록 설정된 `.codegraph/`에 저장되며, 프로젝트 파일은 변경되지 않습니다.
 - **소규모 Kotlin 샘플에서 관찰된 결과 (1.6.4):** 인터페이스 메서드, 구현체, DI 모듈, 단위 테스트 간 연결과 추적되지 않는(untracked) 파일까지 발견되었습니다. `operator fun invoke` 호출은 `invoke`로부터 추적되지 않으며(클래스 이름으로 조회하세요), XML `android:onClick`도 추적되지 않습니다. 대규모 앱에서는 아직 측정되지 않았고, 네트워크 트래픽도 감사되지 않았습니다.
 

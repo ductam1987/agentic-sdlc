@@ -290,7 +290,8 @@ Cursor không đọc file rule global nào: hãy dán `~/.cursor/rules/code-hygi
 
 - **Cài đặt:** `npm install -g @colbymchenry/codegraph@1.6.4` (chỉ chấp nhận đúng phiên bản này). Wrapper cũng tìm trong `~/.local/node/bin`.
 - **Không chạy `codegraph install`** (nó thêm MCP server, một đoạn vào `CLAUDE.md`/`AGENTS.md` và quyền tự động cho phép) và không dùng trình cài `curl | sh`.
-- Agent chỉ dùng `skills/guard-blast/scripts/cg.py` (`index`, `impact`, `callers`, `affected`). Wrapper tắt telemetry, kiểm tra cập nhật, daemon nền và việc tải binary, và chỉ in tên, đường dẫn, số dòng. Guard từ chối CLI gốc; settings của Claude chặn `mcp__codegraph`.
+- Agent chỉ dùng `skills/guard-blast/scripts/cg.py` (`index`, `impact`, `callers`, `affected`, `find`). Wrapper tắt telemetry, kiểm tra cập nhật, daemon nền và việc tải binary, và chỉ in tên, đường dẫn, số dòng. Guard từ chối CLI gốc; settings của Claude chặn `mcp__codegraph`.
+- **Kiểm tra trùng lặp.** Trước khi `flow-task` hoặc `flow-bug` thêm một class, hàm hay file, nó chạy `cg.py find "<tên>"` và `cg.py find "<vài từ mô tả việc nó làm>"`, mở từng kết quả tìm được để dùng lại hoặc mở rộng, rồi ghi một dòng `Duplicates:` cho mỗi symbol mới vào file trạng thái và báo cáo. Việc tìm khớp theo từ, không theo ý nghĩa (`PriceFormatter` không tìm ra `formatPrice`; `format price` thì có), nên không có kết quả chưa phải là bằng chứng: khi đó flow tìm tiếp trong văn bản. Không có CodeGraph thì việc kiểm tra chỉ dựa vào grep.
 - Index nằm ở `.codegraph/`, tự gitignore; không file nào của project bị sửa.
 - **Quan sát trên project Kotlin mẫu nhỏ (1.6.4):** tìm được liên kết method của interface, lớp implement, module DI và unit test, kể cả file chưa track. Lời gọi `operator fun invoke` không lần được từ `invoke` (hãy hỏi tên class); XML `android:onClick` không lần được. Chưa đo trên app lớn, và chưa kiểm tra lưu lượng mạng.
 

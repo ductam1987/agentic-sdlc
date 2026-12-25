@@ -293,7 +293,8 @@ Cursor reads no global rule file: paste `~/.cursor/rules/code-hygiene.mdc` (with
 
 - **Install:** `npm install -g @colbymchenry/codegraph@1.6.4` (only this version is accepted). The wrapper also looks in `~/.local/node/bin`.
 - **Do not run `codegraph install`** (it adds an MCP server, a section in `CLAUDE.md`/`AGENTS.md` and auto-allow permissions) and do not use the `curl | sh` installer.
-- Agents use only `skills/guard-blast/scripts/cg.py` (`index`, `impact`, `callers`, `affected`). It turns off telemetry, update checks, the background daemon and binary downloads, and prints names, paths and line numbers only. The guard denies the raw CLI; Claude settings deny `mcp__codegraph`.
+- Agents use only `skills/guard-blast/scripts/cg.py` (`index`, `impact`, `callers`, `affected`, `find`). It turns off telemetry, update checks, the background daemon and binary downloads, and prints names, paths and line numbers only. The guard denies the raw CLI; Claude settings deny `mcp__codegraph`.
+- **Duplicate check.** Before `flow-task` or `flow-bug` adds a class, function or file, it runs `cg.py find "<name>"` and `cg.py find "<words for what it does>"`, opens any hit and reuses or extends it, and records a `Duplicates:` line per new symbol in the state file and the report. The search matches words, not meaning (`PriceFormatter` does not find `formatPrice`; `format price` does), so no hit is not proof: the flow then searches the text. Without CodeGraph the check runs on grep alone.
 - The index lives in `.codegraph/`, which ignores itself; no project file is changed.
 - **Observed on a small Kotlin sample (1.6.4):** interface method, implementation, DI module and unit test links were found, as were untracked files. `operator fun invoke` calls are not traced from `invoke` (query the class name); XML `android:onClick` is not traced. Not yet measured on a large app, and network traffic has not been audited.
 

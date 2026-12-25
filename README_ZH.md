@@ -290,7 +290,8 @@ Cursor 不读取任何全局规则文件:请把 `~/.cursor/rules/code-hygiene.md
 
 - **安装:** `npm install -g @colbymchenry/codegraph@1.6.4`(只接受这个版本)。包装脚本也会在 `~/.local/node/bin` 中查找。
 - **不要运行 `codegraph install`**(它会添加一个 MCP 服务器、在 `CLAUDE.md`/`AGENTS.md` 中添加一个章节,并添加自动放行的权限),也不要使用 `curl | sh` 安装方式。
-- Agent 只使用 `skills/guard-blast/scripts/cg.py`(`index`、`impact`、`callers`、`affected`)。它会关闭遥测、更新检查、后台守护进程和二进制下载,并且只输出名称、路径和行号。守卫会拒绝直接调用原始 CLI;Claude 设置会拒绝 `mcp__codegraph`。
+- Agent 只使用 `skills/guard-blast/scripts/cg.py`(`index`、`impact`、`callers`、`affected`、`find`)。它会关闭遥测、更新检查、后台守护进程和二进制下载,并且只输出名称、路径和行号。守卫会拒绝直接调用原始 CLI;Claude 设置会拒绝 `mcp__codegraph`。
+- **重复检查。** 在 `flow-task` 或 `flow-bug` 新增类、函数或文件之前,它会运行 `cg.py find "<名称>"` 和 `cg.py find "<描述其功能的几个词>"`,打开每个命中项并复用或扩展它,然后在状态文件和报告中为每个新符号记录一行 `Duplicates:`。搜索按词匹配,而不是按含义匹配(`PriceFormatter` 找不到 `formatPrice`,`format price` 可以),所以没有命中并不能证明不存在:此时 flow 会继续搜索文本。没有 CodeGraph 时,该检查只依靠 grep。
 - 索引存放在 `.codegraph/` 中,该目录会自行忽略;不会修改任何项目文件。
 - **在一个小型 Kotlin 示例上的观察结果(1.6.4):** 接口方法、实现、DI 模块和单元测试之间的关联都能找到,未被跟踪的文件也能找到。`operator fun invoke` 调用无法从 `invoke` 追踪(请查询类名);XML 中的 `android:onClick` 无法追踪。尚未在大型应用上测量,网络流量也尚未审计。
 

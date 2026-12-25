@@ -70,6 +70,7 @@ Targets: <name> (<stack>), ...            ← only when the project has `targets
    - **🟢 Direct Impact (Strict Allowlist):** 2–5 files directly created or modified. Any file outside this list fails the scope check.
    - **🟡 Downstream Impact (Consumers):** Adjacent screens/observers that consume modified state/classes.
    - **🔴 Explicit Non-Impact:** Unrelated modules strictly forbidden from refactoring.
+   - **Conflict check** (`guard-blast` → Conflict check): run `python3 skills/guard-blast/scripts/conflicts.py <allowlist files>`. A branch or worktree that also changes one of those files, or a base that moved under them, goes under **Open Questions** with its `Conflicts:` line; the user decides the order at Gate 1. No finding is not proof of a clean merge. Never merge or rebase to resolve it.
 4. **Acceptance & Anomaly Triangle:**
    - Happy path is a 1-line formula: `[Current State] + [Event] -> [Target State]`.
    - Acceptance criteria (`AC-01`..`AC-n`) focus 100% on the **Anomaly Triangle**:
@@ -138,7 +139,7 @@ Present: Diff line count, unit test results, live test proof from `suite-runner.
 
 ## Phase 4 — Report (no staging, no commit)
 
-1. **Report:** Changed files, test results, open risks, the `Duplicates:` lines, and the `guard-blast` line `CodeGraph: used ...` / `CodeGraph: skipped (<reason>)`.
+1. **Report:** Changed files, test results, open risks, the `Duplicates:` lines, the `Conflicts:` line (first run `python3 skills/guard-blast/scripts/conflicts.py` again with no files, so it compares what was actually changed; a new finding is an open risk, not something to fix by merging), and the `guard-blast` line `CodeGraph: used ...` / `CodeGraph: skipped (<reason>)`.
 2. **Draft Text:** Via `ship-mr` Step 3: suggested commit message scoped to ticket (e.g. `feat(checkout): add voucher bottom sheet (#APP-105)`) and MR body with testing checkboxes filled with device proof. No AI attribution.
 3. **State Update:** Mark Phase 4, Gate 2 passed in `plans/<TICKET>/flow-task.md`.
 4. **Retro:** For unexpected gotchas, record candidate in `.agents/gotcha-candidates.md`.

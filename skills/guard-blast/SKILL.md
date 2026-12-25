@@ -119,3 +119,13 @@ Run it for every symbol a plan or a diff adds, so new code does not repeat somet
 3. No hit, or exit 3 (CodeGraph unavailable) → not proof that nothing exists. Search the text for the name and its verbs (`grep -rn`), including XML, DI modules and generated code the graph does not index.
 4. Record one line per new symbol: `Duplicates: <new symbol> → reuse <path:line>` or `Duplicates: <new symbol> → new (searched: "<words>", "<words>"; nothing equivalent)`.
 5. Limit: two pieces of code that do the same job under unrelated names are not found by any search. Reading the target area is still required.
+
+### Conflict check (other branches and worktrees)
+
+Needs git only, no CodeGraph. Run it once the Direct Impact Allowlist exists, and again on the finished change.
+
+1. `python3 skills/guard-blast/scripts/conflicts.py <allowlist files>` (no files = the changed and untracked files plus what this branch already committed). `--base <branch>` names the branch this work merges into when it is not the default one; `--fetch` runs `git fetch --all --prune` first.
+2. It prints one line per finding: a **branch** that is ahead of the base and changes one of those files, with the result of a trial merge against `HEAD` (nothing is written); another **worktree** with uncommitted changes to one of them (a parallel agent or ticket); the **base** when it changed one of them after this branch started.
+3. A finding → open that branch's change to the shared file (`git diff <base>...<branch> -- <file>`) and decide with the user: who lands first, whether this work waits or is rebuilt on top, or whether the two changes are independent. Never edit, merge or rebase the other branch, and never `git merge` / `git rebase` to make the finding go away.
+4. Exit 0 with no finding is not proof of a clean merge: a branch nobody pushed, or one not fetched, is not seen, and uncommitted work is compared by file name only.
+5. **Always report one line:** `Conflicts: none found (<n> branches, <n> worktrees compared)` or `Conflicts: <branch or worktree> also changes <files> (trial merge: clean | conflict in <files>) → <decision>`.

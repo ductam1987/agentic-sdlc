@@ -108,6 +108,10 @@ recorded phase. Never redo a passed gate.
       interleavings it must survive; each one becomes a device or unit line.
    Then list only the questions the code and PRD cannot answer. Check the PRD and the
    other platform's fix if the user mentions one.
+7. **Conflict check** (both tracks; `guard-blast` → Conflict check): run
+   `python3 skills/guard-blast/scripts/conflicts.py <files the fix will touch>`. A branch or worktree that also changes
+   one of them, or a base that moved under them, is listed under **Open questions** with its `Conflicts:` line; the
+   user decides the order at Gate 1. No finding is not proof of a clean merge. Never merge or rebase to resolve it.
 
 ### 🚦 Gate 1 — direction
 
@@ -195,7 +199,9 @@ follow the e2e skill's data rule. Resume the loop with the answers.
 
 ## Phase 4 — Report (no staging, no commit)
 
-1. Report: the files changed for this fix, test results, open risks, the `Duplicates:` lines, and the line `CodeGraph: used ...` /
+1. Report: the files changed for this fix, test results, open risks, the `Duplicates:` lines, the `Conflicts:` line
+   (first run `python3 skills/guard-blast/scripts/conflicts.py` again with no files, on the finished change; a new
+   finding is an open risk, not something to fix by merging), and the line `CodeGraph: used ...` /
    `CodeGraph: skipped (<reason>)` (Fast track: no blast-radius step, so it counts as used only when the Duplicate check ran). Leave agent configuration files out.
 2. Draft text: `ship-mr` Step 3 (commit message with the ticket in scope + MR body), testing section from
    the e2e results — every box ticked or explicitly marked not run with the reason. No AI attribution.

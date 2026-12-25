@@ -41,7 +41,7 @@ The workflow below is written for Kotlin on Android. For another stack keep the 
 | Sealed error types | The language's result or error type (union, enum, exception hierarchy) |
 | JVM-only unit tests | Unit tests that need no server, database, browser or simulator |
 
-Have the user list the banned imports once under `domain_rules` in `.agentic/project.json`; the guard then refuses them mechanically. Run the tests with `python3 skills/test-runner/scripts/run-task.py unit_test`.
+Have the user list the banned imports once under `domain_rules` in `.agentic/project.json`; the guard then refuses them mechanically. Run the tests with `python3 skills/test-runner/scripts/run-task.py unit_test` (add `--target <name>` when the project lists `targets`).
 
 ---
 

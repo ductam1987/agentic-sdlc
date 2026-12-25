@@ -46,11 +46,14 @@ The unified test automation system for Android development and QC:
 
 ## Not an Android project?
 
-Everything below drives an Android device. When `stack` in `.agentic/project.json` is anything other than `android` (or empty), use only this:
+Everything below drives an Android device. When the code under test has any other `stack` in `.agentic/project.json` (`ios`, `backend`, `web`, `other` ...), use only this:
 
 ```bash
-python3 skills/test-runner/scripts/run-task.py unit_test | lint | build | e2e [-- <extra args>]
+python3 skills/test-runner/scripts/run-task.py unit_test | lint | build | e2e [--target <name>] [-- <extra args>]
+python3 skills/test-runner/scripts/run-task.py targets [<file> ...]
 ```
+
+A repository with several platforms lists them under `targets` in the config, each with its own folder, `stack` and `tasks`. `run-task.py targets` prints them and which one owns each file (the changed files when none are named); the stack of the owning target decides, not the top-level `stack`. Only files of an `android` target use the device runner below. `--target <name>` runs that target's command inside its folder.
 
 It runs `tasks.<name>` from the config, writes the full output to `.agentic/runs/`, and prints `PASS` / `FAIL` with the tail of the log on failure. Exit 2 means the task is not configured: report it as "not run" and ask for the command. Exit 3 means the guard would not allow the configured command. Do not call the test tool directly to work around either.
 

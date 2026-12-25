@@ -55,7 +55,7 @@ Then ask in one round, only the questions that apply:
 
 "Back up" means `python3 skills/context-init/scripts/context.py backup <paths>`. It moves the old files into the git directory, where they can never be staged.
 
-If `tasks` in `.agentic/project.json` is empty, say so and fill it with the user first: the instruction file points at it instead of repeating commands.
+If `tasks` in `.agentic/project.json` is empty, say so and fill it with the user first: the instruction file points at it instead of repeating commands. When the build manifests show more than one platform in this repository (for example `android/build.gradle*` next to `ios/*.xcodeproj`, `web/package.json` and `server/go.mod`), propose one entry per platform under `targets` (`name`, `path`, `stack`, `tasks`) and confirm it with the user; `python3 skills/test-runner/scripts/run-task.py targets` shows the result.
 
 ### Step 1: Gather facts (read-only)
 

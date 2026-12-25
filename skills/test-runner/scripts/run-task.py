@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """run-task.py — run a project command from `.agentic/project.json` and report only what matters.
 
-  run-task.py build | unit_test | lint | e2e [--tail N] [--timeout SECONDS] [-- extra args]
+  run-task.py build | unit_test | lint | e2e [--target NAME] [--tail N] [--timeout SECONDS] [-- extra args]
+  run-task.py targets [FILE ...]
 
 Works for any stack (Gradle, npm, pytest, go, mvn, xcodebuild ...): the command is whatever `tasks.<name>`
 says. The full output goes to `.agentic/runs/<task>-<stamp>.log`; the agent sees one summary line, plus the
 last lines when the command fails. `build` falls back to the older key `tasks.assemble`.
+
+A project that holds several platforms lists them under `targets`, each {"name", "path", "stack", "tasks"}.
+`--target NAME` runs that target's command inside its folder; it never borrows a command from the top level
+or from another target. `targets` prints every target with its stack and the files it owns: the files named,
+or the changed and untracked files when none are named (agent and plan folders left out). The deepest
+matching folder owns a file.
 
 The configured command is first shown to the installed guard hook. If the guard would deny it or ask about it
 (commit, push, secret file, download piped into a shell ...), it is not run here.
@@ -20,6 +27,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import shlex
 import signal
 import subprocess
@@ -28,6 +36,11 @@ import time
 
 PROJECT_CONFIG = ".agentic/project.json"
 TASKS = ("build", "unit_test", "lint", "e2e")
+LIST_TARGETS = "targets"
+DEFAULT_STACK = "android"
+TARGET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # the name becomes part of a log file name
+# Agent and workflow files belong to no platform; they are left out of the changed-file listing.
+TOOLING_PREFIXES = (".agentic/", ".claude/", ".agents/", ".cursor/", ".codex/", ".gemini/", ".maestro/", "plans/", "memory-bank/")
 FALLBACK_KEYS = {"build": ("build", "assemble")}
 GUARD = pathlib.Path(__file__).resolve().parents[3] / "hooks" / "scripts" / "pre-tool-guard.py"
 
@@ -36,16 +49,109 @@ def project_root() -> pathlib.Path:
     return pathlib.Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
 
 
-def configured_command(root: pathlib.Path, task: str) -> str:
+def load_config(root: pathlib.Path) -> dict:
     try:
-        tasks = json.loads((root / PROJECT_CONFIG).read_text(encoding="utf-8")).get("tasks") or {}
-    except (OSError, ValueError, AttributeError):
-        tasks = {}
+        data = json.loads((root / PROJECT_CONFIG).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def project_stack(config: dict) -> str:
+    stack = config.get("stack")
+    return stack.strip() if isinstance(stack, str) and stack.strip() else DEFAULT_STACK
+
+
+def load_targets(root: pathlib.Path, config: dict) -> tuple[list[dict], list[str]]:
+    """(usable targets, one line per skipped entry). A target without `stack` takes the top-level one."""
+    entries = config.get("targets")
+    targets: list[dict] = []
+    problems: list[str] = []
+    for index, entry in enumerate(entries if isinstance(entries, list) else [], start=1):
+        name = entry.get("name") if isinstance(entry, dict) else None
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if not (isinstance(name, str) and TARGET_NAME_RE.fullmatch(name) and isinstance(path, str) and path.strip()):
+            problems.append(f"skipped targets[{index}]: needs a `name` (letters, digits, `_`, `.`, `-`) and a `path`")
+            continue
+        if any(t["name"] == name for t in targets):
+            problems.append(f"skipped targets[{index}]: the name `{name}` is already used")
+            continue
+        folder = (root / path).resolve()
+        if folder != root and root not in folder.parents:
+            problems.append(f"skipped targets[{index}] `{name}`: `path` points outside the project")
+            continue
+        stack = entry.get("stack")
+        tasks = entry.get("tasks")
+        targets.append({
+            "name": name,
+            "path": folder.relative_to(root).as_posix(),  # "." for the project root
+            "stack": stack.strip() if isinstance(stack, str) and stack.strip() else project_stack(config),
+            "tasks": tasks if isinstance(tasks, dict) else {},
+        })
+    return targets, problems
+
+
+def configured_command(tasks: object, task: str) -> str:
     for key in FALLBACK_KEYS.get(task, (task,)):
         value = tasks.get(key) if isinstance(tasks, dict) else None
         if isinstance(value, str) and value.strip():
             return value.strip()
     return ""
+
+
+def changed_files(root: pathlib.Path) -> list[str]:
+    """Changed and untracked files relative to `root`; empty outside a repository."""
+    found: list[str] = []
+    for cmd in (["git", "diff", "--name-only", "--relative", "HEAD"], ["git", "ls-files", "--others", "--exclude-standard"]):
+        try:
+            proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+        except OSError:
+            return []
+        if proc.returncode == 0:  # `git diff HEAD` fails before the first commit; untracked files still count
+            found += [line for line in proc.stdout.splitlines()
+                      if line and line not in found and not line.startswith(TOOLING_PREFIXES)]
+    return found
+
+
+def owner(targets: list[dict], rel_file: str) -> dict | None:
+    """The target whose folder holds the file; the deepest folder wins."""
+    holding = [t for t in targets if t["path"] == "." or rel_file == t["path"] or rel_file.startswith(t["path"] + "/")]
+    return max(holding, key=lambda t: 0 if t["path"] == "." else len(t["path"]), default=None)
+
+
+def describe_files(files: list[str], limit: int = 8) -> str:
+    if not files:
+        return "0 files"
+    more = f", +{len(files) - limit} more" if len(files) > limit else ""
+    return f"{len(files)} file{'s' if len(files) != 1 else ''}: {', '.join(files[:limit])}{more}"
+
+
+def list_targets(root: pathlib.Path, config: dict, named: list[str]) -> int:
+    targets, problems = load_targets(root, config)
+    files = []
+    for name in named or changed_files(root):
+        path = pathlib.Path(name)
+        if path.is_absolute():
+            try:
+                path = path.resolve().relative_to(root)
+            except ValueError:
+                pass
+        files.append(path.as_posix())
+    if not targets:
+        print(f"default · stack {project_stack(config)} · path ./ · {describe_files(files)}"
+              f" (no `targets` in {PROJECT_CONFIG}: one stack for the whole project)")
+    owned: dict[str, list[str]] = {t["name"]: [] for t in targets}
+    orphans: list[str] = []
+    for rel_file in files if targets else []:
+        target = owner(targets, rel_file)
+        (owned[target["name"]] if target else orphans).append(rel_file)
+    for target in targets:
+        print(f"{target['name']} · stack {target['stack']} · path {target['path']}/ · {describe_files(owned[target['name']])}")
+    if orphans:
+        print(f"(no target) · {describe_files(orphans)}")
+    for problem in problems:
+        print(f"run-task: {problem}")
+    return 0
 
 
 def guard_objection(root: pathlib.Path, command: str) -> str:
@@ -94,23 +200,52 @@ def stop_process_group(proc: subprocess.Popen, grace: float = 5.0) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("task", choices=TASKS)
+    parser.add_argument("task", choices=(*TASKS, LIST_TARGETS))
+    parser.add_argument("--target", help=f"name of an entry under `targets` in {PROJECT_CONFIG}; its command runs in its folder")
     parser.add_argument("--tail", type=int, default=40, help="lines of output shown when the command fails (default 40)")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds before the command is stopped (default 1800)")
-    parser.add_argument("extra", nargs="*", help="after `--`: arguments appended to the configured command")
+    parser.add_argument("extra", nargs="*", help="after `--`: arguments appended to the configured command; "
+                                                         "for `targets`: the files to look up")
     args = parser.parse_args()
 
     root = project_root()
-    command = configured_command(root, args.task)
-    if not command:
-        print(f"run-task: `tasks.{args.task}` is empty in {PROJECT_CONFIG}. Ask the user for the command; do not guess one.")
-        return 2
+    config = load_config(root)
+    if args.task == LIST_TARGETS:
+        return list_targets(root, config, args.extra)
+
+    targets, _ = load_targets(root, config)
+    names = ", ".join(t["name"] for t in targets)
+    label, cwd = args.task, root
+    if args.target:
+        target = next((t for t in targets if t["name"] == args.target), None)
+        if target is None:
+            print(f"run-task: no target named `{args.target}` in {PROJECT_CONFIG} (configured: {names or 'none'}). "
+                  f"`run-task.py targets` lists them with any entry that was skipped.")
+            return 2
+        command = configured_command(target["tasks"], args.task)
+        label, cwd = f"{target['name']}:{args.task}", root / target["path"]
+        if not cwd.is_dir():
+            print(f"run-task: the folder of target `{target['name']}` does not exist: {target['path']}/")
+            return 2
+        if not command:
+            print(f"run-task: `tasks.{args.task}` is empty for target `{target['name']}` in {PROJECT_CONFIG}. "
+                  f"Ask the user for the command; do not guess one or borrow another target's.")
+            return 2
+    else:
+        command = configured_command(config.get("tasks"), args.task)
+        if not command and targets:
+            print(f"run-task: `tasks.{args.task}` is empty at the top level of {PROJECT_CONFIG}. This project has targets "
+                  f"({names}): pass --target <name>. `run-task.py targets` shows which target owns the changed files.")
+            return 2
+        if not command:
+            print(f"run-task: `tasks.{args.task}` is empty in {PROJECT_CONFIG}. Ask the user for the command; do not guess one.")
+            return 2
     if args.extra:
         command += " " + " ".join(shlex.quote(a) for a in args.extra)
 
     objection = guard_objection(root, command)
     if objection:
-        print(f"run-task: not running `tasks.{args.task}`: {objection}")
+        print(f"run-task: not running `tasks.{args.task}`{f' of target `{args.target}`' if args.target else ''}: {objection}")
         return 3
 
     log_dir = root / ".agentic" / "runs"
@@ -118,14 +253,14 @@ def main() -> int:
     ignore = log_dir / ".gitignore"
     if not ignore.exists():  # build logs can hold tokens and paths: never committable, installer or not
         ignore.write_text("# run-task.py logs — never commit.\n*\n", encoding="utf-8")
-    log = log_dir / f"{args.task}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
+    log = log_dir / f"{label.replace(':', '-')}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.log"
     started = time.monotonic()
     timed_out = False
     with open(log, "w", encoding="utf-8") as handle:
         handle.write(f"$ {command}\n")
         handle.flush()
         # Own session = own process group, so a timeout stops the whole command tree, not just /bin/sh.
-        proc = subprocess.Popen(command, shell=True, cwd=root, stdout=handle, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(command, shell=True, cwd=cwd, stdout=handle, stderr=subprocess.STDOUT,
                                 start_new_session=True)
         try:
             code = proc.wait(timeout=args.timeout)
@@ -139,10 +274,10 @@ def main() -> int:
     rel_log = log.relative_to(root)
 
     if code == 0:
-        print(f"PASS {args.task} ({seconds:.0f}s) · log: {rel_log}")
+        print(f"PASS {label} ({seconds:.0f}s) · log: {rel_log}")
         return 0
     reason = f"timed out after {args.timeout}s" if timed_out else f"exit {code}"
-    print(f"FAIL {args.task} ({reason}, {seconds:.0f}s) · log: {rel_log}")
+    print(f"FAIL {label} ({reason}, {seconds:.0f}s) · log: {rel_log}")
     lines = log.read_text(encoding="utf-8", errors="replace").splitlines()[1:]
     if args.tail > 0 and lines:
         print(f"--- last {min(args.tail, len(lines))} of {len(lines)} lines ---")

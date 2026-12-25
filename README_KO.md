@@ -89,6 +89,7 @@ LLM은 컨텍스트가 커지면 지시를 잊을 수 있지만, Python 스크�
 - **`[project-config-guard]`:** 에이전트가 `.agentic/project.json`을 편집하기 전에 확인을 요청합니다. 이 파일은 어떤 앱을 리셋하거나 설치할지, 어떤 추가 파일을 시크릿으로 볼지를 정합니다.
 - **`[codegraph-guard]`:** 원시 `codegraph` CLI를 거부합니다. 에이전트는 이름과 줄 번호만 출력하는 `guard-blast` 래퍼 `cg.py`를 사용합니다(§4.3).
 - **`[global-change-guard]`:** `curl ... | sh`(검토되지 않은 원격 코드) 전, 그리고 `git config --global` / `--system` 쓰기(머신의 모든 저장소에 영향) 전에 확인을 요청합니다.
+- **`[attribution-guard]`:** 메시지, 제목, 본문에 AI 귀속 표시가 있으면 `git commit`, `gh pr create|edit`, `glab mr create|update`를 거부합니다. 대상은 AI 도구를 가리키는 `Co-Authored-By:` 트레일러, "Generated with [Claude Code](...)" 형태의 줄, AI 세션 링크입니다. AI 트레일러는 봇 이메일(`noreply@anthropic.com`, `noreply@openai.com`, `cursoragent@cursor.com`, Copilot 봇 주소)이나 도구 이름과 정확히 같은 이름(모델과 버전이 붙어도 됩니다. `Claude Sonnet 5.6`, `Codex`, `Gemini`, `Copilot`)으로 식별합니다. 사람 공동 작성자는 그대로 남습니다. 이름이 Claude Dupont인 사람도 마찬가지이고, 도구를 언급만 하는 문장도 남습니다. 가드는 명령줄만 읽으므로 파일에 든 메시지(`git commit -F <file>`, `gh pr create --body-file`)나 재사용되는 메시지(`git commit -C`, `gh pr create --fill`)는 보지 못합니다. `--git-hook`이 설치하는 `commit-msg` 훅(§4.7)이 모든 커밋 메시지에서 이런 줄을 제거합니다. 파일에서 읽는 pull request 본문을 검사하는 장치는 없습니다.
 
 > **프로토콜과 한계.** Claude Code에서 가드는 문서화된 `hookSpecificOutput.permissionDecision` 프로토콜(`deny` / `ask`; 무응답 = 이의 없음이므로 일반 권한 프롬프트는 그대로 적용)을 사용하며, Antigravity에서는 레거시 `{"decision": ...}` 출력을 유지합니다. Gemini CLI(2026년 6월 Antigravity CLI로 대체됨)는 다른 도구 이름과 자체 `settings.json` 훅을 사용하므로, 설치 프로그램은 그곳에 가드를 등록하지 않습니다. 이것은 샌드박스가 아니라 정규식 가드입니다. 난독화된 셸(`eval`, base64)과 간접 읽기(시크릿이 들어 있는 폴더에 대한 `grep -r`)는 탐지되지 않으므로, 스니펫의 `permissions.deny` 규칙을 두 번째 방어선으로 유지하세요. 새로 추가된 두 가드는 도구를 통한 쓰기와 문자 그대로의 명령줄만 봅니다. 같은 일을 내부에서 수행하는 스크립트(`bash setup.sh`)는 탐지되지 않습니다. `git push`는 항상 확인을 요청합니다. Cursor와 Codex는 에이전트 동작 시 가드를 호출하지 않습니다. `pre-tool-guard.py --check`와 `--git-hook` pre-commit 검사는 어떤 에이전트를 쓰든, 에이전트가 없든 가드의 파일 규칙을 적용합니다(§4.7).
 
@@ -308,7 +309,7 @@ Cursor는 전역 규칙 파일을 읽지 않습니다. `~/.cursor/rules/code-hyg
 
 - `apk_glob`이 없으면, 둘 이상의 variant의 디버그 APK가 존재할 때 `--install`이 중단됩니다. 가장 최신 APK가 프로덕션을 가리킬 수 있기 때문입니다.
 - 에이전트가 이 파일을 편집하기 전에 가드가 확인을 요청합니다. 셸을 통한 편집은 탐지되지 않습니다.
-- **`commit_policy`**는 선택 사항입니다(`install.sh --commit-policy agent`가 새 설정 파일에 기록합니다). `agent`로 바꾼 뒤에는 `install.sh ... --register-hooks`를 다시 실행하세요. 설정 스크립트가 Claude Code의 거부 목록에서 `Bash(git commit *)`를 제외합니다. `--global` 설치는 이 거부 규칙을 항상 유지하므로 직접 제거해야 합니다. 에이전트는 사용자가 승인한 게이트 이후에만 커밋하고, push하지 않으며, AI 출처 표기를 넣지 않습니다. Cursor와 Codex에서는 이를 강제하는 장치가 없으며 규칙 문서일 뿐입니다.
+- **`commit_policy`**는 선택 사항입니다(`install.sh --commit-policy agent`가 새 설정 파일에 기록합니다). `agent`로 바꾼 뒤에는 `install.sh ... --register-hooks`를 다시 실행하세요. 설정 스크립트가 Claude Code의 거부 목록에서 `Bash(git commit *)`를 제외합니다. `--global` 설치는 이 거부 규칙을 항상 유지하므로 직접 제거해야 합니다. 에이전트는 사용자가 승인한 게이트 이후에만 커밋하고, push하지 않으며, AI 출처 표기를 넣지 않습니다. Cursor와 Codex에서는 이를 강제하는 장치가 없으며 규칙 문서일 뿐입니다. `agent`일 때 가드는 전체 스테이징(`git commit -a`, `git add -A`, `-u`, `.`)을 거부하고, `--no-verify`, `git -c core.hooksPath=...`, `git reset --soft|--mixed <ref>`, `git branch -D` 전에는 사용자에게 확인합니다. 두 값 모두에서 `.agentic/project.json`이나 에이전트 설정에 쓰는 셸 명령(`sed -i`, `>`, `>>`, `tee`, `cp`, `mv`, `rm`)은 확인을 요청하므로 에이전트가 스스로 정책을 바꿀 수 없습니다. 이 파일들을 읽는 것은 확인을 요청하지 않습니다.
 - `stack`, `tasks.build`, `tasks.e2e`, `domain_rules`, `targets`는 §4.6에서 설명합니다. `tasks.assemble`은 여전히 빌드 명령으로 읽힙니다.
 - 복사된 스킬은 설치된 경로(`.claude/skills/...`)로 스크립트를 가리킵니다. `--symlink`를 사용하면 문서는 저장소 경로 `skills/...`를 유지합니다.
 
@@ -408,12 +409,15 @@ Android는 이 툴킷이 원래 대상으로 만들어진 스택이며, 디바�
 python3 skills/test-runner/scripts/run-task.py targets                    # 각 target, 그 스택, 그 target에 속한 변경 파일
 python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # 파일이 어느 target에 속하는지
 python3 skills/test-runner/scripts/run-task.py unit_test --target web     # 해당 target의 명령을 web/ 안에서 실행
+python3 skills/test-runner/scripts/run-task.py size                       # flow 크기 제한에 계산되는 변경 파일 수와 줄 수
 ```
 
 - **target**에는 `name`(영문자, 숫자, `_`, `.`, `-`)과 프로젝트 안의 `path`가 필요합니다. `stack`의 기본값은 최상위 값이고 `tasks`는 같은 네 개의 키를 가집니다. 가장 깊게 일치하는 폴더가 파일을 소유하므로, `"."`에 둔 target이 나머지를 모두 받을 수 있습니다. 사용할 수 없는 항목은 건너뛰고 `run-task.py targets`가 알려 줍니다.
 - **target의 명령은 그 target의 폴더에서 실행되며** 로그는 `.agentic/runs/<target>-<task>-<time>.log`입니다. `--target`은 최상위 `tasks`나 다른 target으로 대체되지 않습니다. 비어 있는 작업은 설정되지 않은 것으로 보고됩니다.
 - **`--target`이 없으면** 이전처럼 최상위 `tasks`를 사용하므로, 거기에 저장소 전체용 명령을 둘 수 있습니다. 그 작업이 비어 있고 targets가 있으면 스크립트는 아무것도 실행하지 않고 target 이름을 나열합니다.
 - **`flow-task` / `flow-bug`**는 `run-task.py targets`로 시작하여 티켓이 건드리는 target을 기록하고, target마다 Android 분기 또는 일반 분기를 적용합니다. 어느 target에도 속하지 않는 파일은 Gate 1에서 질문합니다.
+- **공유 코드(`also_verify`).** 파일 하나를 소유하는 target은 하나지만, 공유 모듈(Kotlin Multiplatform의 `shared/`)은 여러 플랫폼에서 실행됩니다. 해당 target에 `"also_verify": ["android", "ios"]`를 지정하세요. 그 target이 변경 파일을 소유하면 `run-task.py targets`가 줄 끝에 `also verify: android, ios`를 출력하고, flow 스킬은 그 target들의 `build`와 `unit_test`를 실행해 결과를 하나씩 보고합니다(설정되지 않은 작업은 "not run"으로 보고됩니다). target이 아닌 이름은 보고됩니다.
+- **함께 바뀌는 파일(`size_groups`).** 언어마다 하나씩 있는 문자열 파일은 `flow-task`와 `flow-bug`의 크기 제한을 넘기게 됩니다. 최상위에 glob을 나열하세요. 예: `"size_groups": ["app/src/main/res/values*/strings.xml", "ios/*.lproj/Localizable.strings"]`. 그러면 `run-task.py size`는 같은 glob에 일치하는 파일을 파일 하나로 세고, 그중 가장 큰 파일의 변경 줄 수만 셉니다. `*`는 폴더를 넘어서도 일치합니다. 범위 허용 목록에는 여전히 모든 파일을 적습니다.
 - **최상위에 남는 것:** `app_pkg`, `splash_activity`, `apk_glob`(디바이스 러너는 저장소당 하나의 Android 앱을 구동합니다. `apk_glob`과 `.maestro/`는 저장소 루트 기준입니다), `secret_paths`, 그리고 원래 폴더 단위였던 `domain_rules`.
 - **다루지 않는 것.** iOS용 시뮬레이터 러너와 웹용 브라우저 러너는 없습니다. 이들은 프로젝트 자체의 `tasks.e2e`로 검증합니다. target별 도구 선택은 스킬 문서가 정하므로, 그 신뢰성은 에이전트가 이를 따르는지에 달려 있습니다. `run-task.py` 자체는 설정되지 않은 target이나 작업만 거부합니다. 저장소당 Android 앱 하나를 가정합니다. 크로스 플랫폼 프레임워크(Flutter, React Native, KMP)는 시도해 보지 않았습니다. `other`를 쓰고 각자의 명령을 설정하세요.
 
@@ -440,6 +444,8 @@ python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # 지�
 스크립트는 설치한 대상의 폴더 아래에 있습니다: `.agents/`(agy, codex), `.claude/` 또는 `.cursor/`. 종료 코드: 0은 문제 없음, 1은 문제 발견, 2는 git 저장소 밖에서 파일을 지정하지 않은 경우입니다. 지정한 파일은 저장소 최상위를 기준으로 검사되므로, 어느 하위 폴더에서 실행해도 `.agentic/project.json`이 적용됩니다.
 
 `install.sh --project <dir> --git-hook`은 이를 `.git/hooks/pre-commit`으로 설치하므로, 누가(또는 무엇이) 코드를 작성했든 모든 커밋이 검사됩니다. `git commit --no-verify`로 한 번 건너뛸 수 있습니다. 이미 있는 `pre-commit` 훅(Husky, pre-commit 프레임워크, 직접 만든 훅)은 그대로 두며, 설치 프로그램이 거기에 추가할 줄을 출력합니다. `--project`가 저장소의 하위 폴더인 경우(저장소 루트에서 설치 프로그램을 실행하세요)나 `core.hooksPath`가 저장소 밖을 가리키는 경우(대신 설치 프로그램이 그곳에 추가할 줄을 출력합니다)에는 훅이 설치되지 않습니다. 에이전트가 git 훅을 쓰거나 삭제하거나 `core.hooksPath`를 변경하기 전에는 가드가 확인을 요청합니다.
+
+같은 플래그가 `.git/hooks/commit-msg`도 설치합니다. 이 훅은 커밋 메시지에서 AI 귀속 표시 줄을 제거한 뒤 커밋을 그대로 진행시킵니다(패턴은 `[attribution-guard]`와 같습니다. §2). `git commit -F <file>`과 사람이나 가드 없는 에이전트가 만든 커밋을 포함해 모든 커밋에서 실행됩니다. 메시지를 직접 확인하려면 `python3 .agents/hooks/scripts/pre-tool-guard.py --strip-attribution <메시지 파일>`을 실행하세요. 이미 있는 `commit-msg` 훅은 건드리지 않으며 설치 프로그램이 추가할 줄을 출력합니다. 하위 폴더와 `core.hooksPath`에 관한 제한은 `pre-commit`과 같습니다. `python3`가 없으면 훅은 경고를 출력하고 커밋은 변경 없이 통과합니다. `git commit --no-verify`는 두 훅을 모두 건너뜁니다.
 
 **한계.**
 - 커밋 검사는 파일만 다룹니다. 명령 규칙(`git push`, 원시 `maestro test`, `curl | sh`, 멀티 디바이스 설치)에는 에이전트 훅이 필요하므로 Claude Code와 Antigravity에서만 적용됩니다.

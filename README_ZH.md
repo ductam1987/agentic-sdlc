@@ -89,6 +89,7 @@ flowchart TD
 - **`[project-config-guard]`:** 在 Agent 编辑 `.agentic/project.json` 之前征求确认,该文件决定重置或安装哪个应用,以及哪些额外文件算作机密。
 - **`[codegraph-guard]`:** 拒绝直接使用 `codegraph` CLI;Agent 使用 `guard-blast` 的包装脚本 `cg.py`,它只输出名称和行号(§4.3)。
 - **`[global-change-guard]`:** 在执行 `curl ... | sh`(未经审查的远程代码)以及 `git config --global` / `--system` 写入(会影响本机上的所有仓库)之前征求确认。
+- **`[attribution-guard]`:** 当提交信息、标题或正文带有 AI 署名时,拒绝 `git commit`、`gh pr create|edit` 和 `glab mr create|update`:指向 AI 工具的 `Co-Authored-By:` trailer、"Generated with [Claude Code](...)" 之类的行,或 AI 会话链接。AI trailer 通过机器人邮箱(`noreply@anthropic.com`、`noreply@openai.com`、`cursoragent@cursor.com`、Copilot 机器人地址)或与工具名完全相同的名字来识别,可带也可不带模型和版本(`Claude Sonnet 5.6`、`Codex`、`Gemini`、`Copilot`)。人类共同作者会保留,包括名叫 Claude Dupont 的人,仅仅提到某个工具的文字也会保留。守卫只读取命令行,因此看不到放在文件里的信息(`git commit -F <file>`、`gh pr create --body-file`)或复用的信息(`git commit -C`、`gh pr create --fill`);由 `--git-hook` 安装的 `commit-msg` 钩子(§4.7)会从每条提交信息中删除这些行。从文件读取的 pull request 正文则没有任何检查。
 
 > **协议与局限。** 在 Claude Code 上,守卫使用官方文档中的 `hookSpecificOutput.permissionDecision` 协议(`deny` / `ask`;不输出 = 无异议,因此常规的权限提示依然适用);在 Antigravity 上则保留旧版的 `{"decision": ...}` 输出。Gemini CLI(已于 2026 年 6 月被 Antigravity CLI 取代)使用不同的工具名称和自己的 `settings.json` 钩子;安装脚本不会在那里注册守卫。它是一个基于正则的守卫,而不是沙箱:经过混淆的 Shell 命令(`eval`、base64)和间接读取(对存放机密的目录执行 `grep -r`)无法被检测到——请保留代码片段中的 `permissions.deny` 规则作为第二道防线。两个新增守卫只能看到工具写入和字面命令行:在脚本内部做同样事情的操作(`bash setup.sh`)无法被检测到。`git push` 始终会要求确认。Cursor 和 Codex 不会在 Agent 执行操作时调用守卫;`pre-tool-guard.py --check` 和 `--git-hook` 的 pre-commit 检查可以在使用任意 Agent 或不使用 Agent 时应用守卫的文件规则(§4.7)。
 
@@ -308,7 +309,7 @@ Cursor 不读取任何全局规则文件:请把 `~/.cursor/rules/code-hygiene.md
 
 - 如果没有设置 `apk_glob`,当存在多个变体的 debug APK 时 `--install` 会停止,因为最新的那个可能指向生产环境。
 - Agent 编辑此文件前,守卫会征求确认。通过 Shell 进行的编辑无法被检测到。
-- **`commit_policy`** 需要主动开启(`install.sh --commit-policy agent` 会写入新的配置)。设为 `agent` 后,请在修改后重新运行 `install.sh ... --register-hooks`:设置脚本会把 `Bash(git commit *)` 从 Claude Code 的拒绝列表中去掉。`--global` 安装始终保留这条拒绝规则,需要手动移除。Agent 只在你批准的 gate 之后提交,从不 push,也不添加 AI 署名。在 Cursor 和 Codex 上没有任何机制强制执行这一点,那里它只是规则文本。
+- **`commit_policy`** 需要主动开启(`install.sh --commit-policy agent` 会写入新的配置)。设为 `agent` 后,请在修改后重新运行 `install.sh ... --register-hooks`:设置脚本会把 `Bash(git commit *)` 从 Claude Code 的拒绝列表中去掉。`--global` 安装始终保留这条拒绝规则,需要手动移除。Agent 只在你批准的 gate 之后提交,从不 push,也不添加 AI 署名。在 Cursor 和 Codex 上没有任何机制强制执行这一点,那里它只是规则文本。 设为 `agent` 时,守卫拒绝暂存全部文件(`git commit -a`、`git add -A`、`-u`、`.`),并在 `--no-verify`、`git -c core.hooksPath=...`、`git reset --soft|--mixed <ref>` 和 `git branch -D` 之前先问你。在两种取值下,写入 `.agentic/project.json` 或 agent 设置的 shell 命令(`sed -i`、`>`、`>>`、`tee`、`cp`、`mv`、`rm`)都会被询问,所以 agent 无法自行更改策略;读取这些文件不会被询问。
 - `stack`、`tasks.build`、`tasks.e2e`、`domain_rules` 和 `targets` 在 §4.6 中说明。`tasks.assemble` 仍会被当作构建命令读取。
 - 复制安装的技能使用安装后的路径(`.claude/skills/...`)引用其脚本。使用 `--symlink` 时,文档保留仓库路径 `skills/...`。
 
@@ -408,12 +409,15 @@ Android 是本工具集最初面向的技术栈,也是唯一拥有设备运行�
 python3 skills/test-runner/scripts/run-task.py targets                    # 每个 target、它的技术栈以及属于它的已改动文件
 python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # 某个文件属于哪个 target
 python3 skills/test-runner/scripts/run-task.py unit_test --target web     # 在 web/ 目录内运行该 target 的命令
+python3 skills/test-runner/scripts/run-task.py size                       # flow 大小限制所统计的变更文件数和行数
 ```
 
 - **一个 target** 需要 `name`(字母、数字、`_`、`.`、`-`)和位于项目内的 `path`;`stack` 默认取顶层的值,`tasks` 使用同样的四个键。匹配到的最深目录拥有该文件,因此位于 `"."` 的 target 可以接收其余所有文件。无法使用的条目会被跳过,并由 `run-task.py targets` 报告。
 - **target 的命令在该 target 的目录中运行**,日志为 `.agentic/runs/<target>-<task>-<time>.log`。`--target` 绝不会回退到顶层的 `tasks` 或其他 target:为空的任务会被报告为未配置。
 - **不带 `--target`** 时与以前一样使用顶层的 `tasks`,因此那里可以放针对整个仓库的命令。如果该任务为空而又存在 targets,脚本会列出 target 名称,而不会运行任何命令。
 - **`flow-task` / `flow-bug`** 以 `run-task.py targets` 开始,记录工单涉及的 target,并对每个 target 分别应用 Android 分支或通用分支。不属于任何 target 的文件会在 Gate 1 提出询问。
+- **共享代码(`also_verify`)。** 一个文件只属于一个 target,但共享模块(Kotlin Multiplatform 的 `shared/`)会在多个平台上运行。给该 target 加上 `"also_verify": ["android", "ios"]`。当它拥有变更文件时,`run-task.py targets` 会在该行末尾输出 `also verify: android, ios`,flow 技能随后运行这些 target 的 `build` 和 `unit_test` 并逐一报告结果(未配置的任务报告为 "not run")。不是 target 的名字会被报告出来。
+- **一起变更的文件(`size_groups`)。** 每种语言一个字符串文件会突破 `flow-task` 和 `flow-bug` 的大小限制。在顶层列出 glob,例如 `"size_groups": ["app/src/main/res/values*/strings.xml", "ios/*.lproj/Localizable.strings"]`。此后 `run-task.py size` 把匹配同一个 glob 的文件算作一个文件,并且只计入其中最大成员的变更行数;`*` 也可以跨目录匹配。范围允许列表仍然列出每一个文件。
 - **仍保留在顶层的内容:** `app_pkg`、`splash_activity` 和 `apk_glob`(设备运行器每个仓库驱动一个 Android 应用;`apk_glob` 和 `.maestro/` 相对于仓库根目录)、`secret_paths`,以及本来就按目录生效的 `domain_rules`。
 - **未覆盖的部分。** iOS 没有模拟器运行器,Web 没有浏览器运行器:它们通过项目自己的 `tasks.e2e` 验证。按 target 选择工具是由技能文本规定的,因此其可靠程度取决于 agent 是否遵循;`run-task.py` 本身只会拒绝未配置的 target 或任务。假定每个仓库只有一个 Android 应用。跨平台框架(Flutter、React Native、KMP)尚未试过:请使用 `other` 并配置它们自己的命令。
 
@@ -440,6 +444,8 @@ python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # 指�
 该脚本位于你所安装 target 的文件夹下:`.agents/`(agy、codex)、`.claude/` 或 `.cursor/`。退出码:0 表示没有问题,1 表示发现问题,2 表示在 git 仓库之外且未指定任何文件。指定的文件会相对于仓库根目录进行检查,因此 `.agentic/project.json` 在任何子文件夹中都会生效。
 
 `install.sh --project <dir> --git-hook` 会把它安装为 `.git/hooks/pre-commit`,这样每次提交都会被检查,无论代码是谁或什么写的。`git commit --no-verify` 可以跳过一次。已经存在的 `pre-commit` 钩子(Husky、pre-commit 框架或你自己的钩子)会保持不变,安装脚本会打印出需要添加进去的那一行。当 `--project` 是仓库的子文件夹时(请在仓库根目录上运行安装脚本),或者当 `core.hooksPath` 指向仓库之外时(此时安装脚本会打印出需要添加到那里的那一行),不会安装该钩子。在 Agent 写入或删除 git 钩子、或修改 `core.hooksPath` 之前,守卫会征求确认。
+
+同一个参数还会安装 `.git/hooks/commit-msg`:它从提交信息中删除 AI 署名行,然后让提交继续(模式与 `[attribution-guard]` 相同,见 §2)。它对每次提交都生效,包括 `git commit -F <file>` 以及由人或没有守卫的 agent 所做的提交。可以用 `python3 .agents/hooks/scripts/pre-tool-guard.py --strip-attribution <信息文件>` 自行检查一条信息。已有的 `commit-msg` 钩子会保持不动,安装器会打印需要添加的那一行;子目录和 `core.hooksPath` 的限制与 `pre-commit` 相同。没有 `python3` 时钩子会给出警告,提交原样通过。`git commit --no-verify` 会跳过这两个钩子。
 
 **局限。**
 - 提交检查只覆盖文件。命令规则(`git push`、直接运行 `maestro test`、`curl | sh`、多设备时的安装)需要 Agent 钩子,因此只在 Claude Code 和 Antigravity 上生效。

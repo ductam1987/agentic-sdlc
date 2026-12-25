@@ -89,6 +89,7 @@ LLM はコンテキストが大きくなると指示を忘れることがあり�
 - **`[project-config-guard]`:** エージェントが `.agentic/project.json` を編集する前に確認を求めます。このファイルは、どのアプリをリセットまたはインストールするか、どの追加ファイルを秘密情報として扱うかを決めます。
 - **`[codegraph-guard]`:** `codegraph` CLI の直接実行を拒否します。エージェントは `guard-blast` のラッパー `cg.py` を使い、これは名前と行番号だけを出力します（§4.3）。
 - **`[global-change-guard]`:** `curl ... | sh`（レビューされていないリモートコード）の前と、`git config --global` / `--system` による書き込み（マシン上のすべてのリポジトリに影響する）の前に確認を求めます。
+- **`[attribution-guard]`:** メッセージ、タイトル、本文に AI の帰属表示が含まれる場合、`git commit`、`gh pr create|edit`、`glab mr create|update` を拒否します。対象は、AI ツールを指す `Co-Authored-By:` トレーラー、"Generated with [Claude Code](...)" のような行、AI セッションへのリンクです。AI のトレーラーは、ボットのメールアドレス（`noreply@anthropic.com`、`noreply@openai.com`、`cursoragent@cursor.com`、Copilot のボットアドレス）か、ツール名そのものである名前（モデル名やバージョンの有無は問いません。`Claude Sonnet 5.6`、`Codex`、`Gemini`、`Copilot`）で判定します。人間の共同作成者は残ります。Claude Dupont という名前の人も同じです。ツールに触れているだけの文章も残ります。ガードはコマンドラインしか読まないため、ファイルに書かれたメッセージ（`git commit -F <file>`、`gh pr create --body-file`）や再利用されるメッセージ（`git commit -C`、`gh pr create --fill`）は見えません。`--git-hook` が入れる `commit-msg` フック（§4.7）が、すべてのコミットメッセージからこれらの行を取り除きます。ファイルから読み込まれるプルリクエスト本文を確認するものはありません。
 
 > **プロトコルと制限事項。** Claude Code では、ガードはドキュメント化された `hookSpecificOutput.permissionDecision` プロトコル（`deny` / `ask`。何も出力しない場合は異議なしとみなされ、通常のパーミッション確認がそのまま適用されます）を使用します。Antigravity では従来の `{"decision": ...}` 形式の出力を維持します。Gemini CLI（2026 年 6 月に Antigravity CLI に置き換えられました）は別のツール名と独自の `settings.json` フックを使うため、インストーラーはそこにガードを登録しません。これは正規表現ベースのガードであり、サンドボックスではありません。難読化されたシェル（`eval`、base64）や間接的な読み取り（秘密情報を含むフォルダに対する `grep -r`）は検出されないため、スニペットに含まれる `permissions.deny` ルールを第 2 の防御層として維持してください。新しい 2 つのガードが検査するのはツールによる書き込みとコマンドラインの文字列のみであり、同じことを内部で行うスクリプト（`bash setup.sh`）は検出されません。`git push` では常に確認が求められます。Cursor と Codex はエージェントの操作時にガードを呼び出しません。`pre-tool-guard.py --check` と `--git-hook` の pre-commit チェックは、どのエージェントでも、エージェントがなくても、ガードのファイルルールを適用します（§4.7）。
 
@@ -308,7 +309,7 @@ Cursor はグローバルなルールファイルを読み込みません。`~/.
 
 - `apk_glob` がない場合、複数のバリアントのデバッグ APK が存在すると `--install` は停止します。最新のものが本番環境を向いている可能性があるためです。
 - エージェントがこのファイルを編集する前に、ガードが確認を求めます。シェルによる編集は検出されません。
-- **`commit_policy`** はオプトインです（`install.sh --commit-policy agent` が新しい設定ファイルに書き込みます）。`agent` にした場合は、変更後に `install.sh ... --register-hooks` を再実行してください。設定スクリプトが Claude Code の拒否リストから `Bash(git commit *)` を外します。`--global` インストールではこの拒否ルールが常に残るため、手動で削除してください。エージェントがコミットするのはあなたが承認したゲートの後だけで、push はせず、AI の帰属表示も付けません。Cursor と Codex ではこれを強制する仕組みがなく、ルールの文面にとどまります。
+- **`commit_policy`** はオプトインです（`install.sh --commit-policy agent` が新しい設定ファイルに書き込みます）。`agent` にした場合は、変更後に `install.sh ... --register-hooks` を再実行してください。設定スクリプトが Claude Code の拒否リストから `Bash(git commit *)` を外します。`--global` インストールではこの拒否ルールが常に残るため、手動で削除してください。エージェントがコミットするのはあなたが承認したゲートの後だけで、push はせず、AI の帰属表示も付けません。Cursor と Codex ではこれを強制する仕組みがなく、ルールの文面にとどまります。 `agent` の場合、ガードはすべてをステージする操作（`git commit -a`、`git add -A`、`-u`、`.`）を拒否し、`--no-verify`、`git -c core.hooksPath=...`、`git reset --soft|--mixed <ref>`、`git branch -D` の前にはあなたに確認します。どちらの値でも、`.agentic/project.json` やエージェントの設定に書き込むシェルコマンド（`sed -i`、`>`、`>>`、`tee`、`cp`、`mv`、`rm`）は確認を求められるので、エージェントが自分でポリシーを変えることはできません。これらのファイルを読むだけなら確認はありません。
 - `stack`、`tasks.build`、`tasks.e2e`、`domain_rules`、`targets` については §4.6 で説明します。`tasks.assemble` も引き続きビルドコマンドとして読み込まれます。
 - コピーされたスキルは、スクリプトをインストール先のパス（`.claude/skills/...`）で参照します。`--symlink` の場合、ドキュメントはリポジトリのパス `skills/...` のままです。
 
@@ -408,12 +409,15 @@ Android はこのツールキットが作られた対象のスタックであり
 python3 skills/test-runner/scripts/run-task.py targets                    # 各 target、そのスタック、その target に属する変更ファイル
 python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # あるファイルがどの target に属するか
 python3 skills/test-runner/scripts/run-task.py unit_test --target web     # その target のコマンドを web/ の中で実行
+python3 skills/test-runner/scripts/run-task.py size                       # フローのサイズ上限に数えられる変更ファイル数と行数
 ```
 
 - **target** には `name`（英数字、`_`、`.`、`-`）とプロジェクト内の `path` が必要です。`stack` の既定値はトップレベルの値で、`tasks` は同じ 4 つのキーを持ちます。最も深く一致するフォルダがファイルを所有するため、`"."` に置いた target で残りすべてを受けられます。使用できないエントリはスキップされ、`run-task.py targets` が報告します。
 - **target のコマンドはその target のフォルダで実行され**、ログは `.agentic/runs/<target>-<task>-<time>.log` です。`--target` がトップレベルの `tasks` や別の target にフォールバックすることはありません。空のタスクは未設定として報告されます。
 - **`--target` を付けない場合**はこれまでどおりトップレベルの `tasks` が使われるので、そこにリポジトリ全体向けのコマンドを置けます。そのタスクが空で targets がある場合、スクリプトは何も実行せずに target 名を一覧表示します。
 - **`flow-task` / `flow-bug`** は `run-task.py targets` から始まり、チケットが触れる target を記録して、target ごとに Android 用または汎用の分岐を適用します。どの target にも属さないファイルは Gate 1 で質問されます。
+- **共有コード（`also_verify`）。** 1 つのファイルを所有する target は 1 つですが、共有モジュール（Kotlin Multiplatform の `shared/`）は複数のプラットフォームで動きます。その target に `"also_verify": ["android", "ios"]` を指定します。その target が変更ファイルを所有していると、`run-task.py targets` は行末に `also verify: android, ios` を出力し、フロー系スキルはそれらの target の `build` と `unit_test` を実行して結果を 1 つずつ報告します（未設定のタスクは "not run" と報告されます）。target ではない名前は報告されます。
+- **一緒に変わるファイル（`size_groups`）。** 言語ごとに 1 つある文字列ファイルは、`flow-task` と `flow-bug` のサイズ上限を超えてしまいます。トップレベルに glob を並べます。例: `"size_groups": ["app/src/main/res/values*/strings.xml", "ios/*.lproj/Localizable.strings"]`。すると `run-task.py size` は、同じ glob に一致するファイルを 1 ファイルとして数え、行数は最も大きいメンバーの変更行だけを数えます。`*` はフォルダーをまたいで一致します。スコープの許可リストには、引き続きすべてのファイルを列挙します。
 - **トップレベルに残るもの:** `app_pkg`、`splash_activity`、`apk_glob`（デバイスランナーはリポジトリごとに 1 つの Android アプリを操作します。`apk_glob` と `.maestro/` はリポジトリのルートからの相対パスです）、`secret_paths`、そしてもともとフォルダ単位だった `domain_rules`。
 - **対象外。** iOS 用のシミュレータランナーも Web 用のブラウザランナーもありません。これらはプロジェクト自身の `tasks.e2e` で検証します。target ごとのツール選択はスキルの文面が定めているため、その確実さはエージェントが従うかどうかに依存します。`run-task.py` 自体は、未設定の target やタスクを拒否するだけです。Android アプリはリポジトリごとに 1 つと想定しています。クロスプラットフォームのフレームワーク（Flutter、React Native、KMP）は試していません。`other` を使い、それぞれのコマンドを設定してください。
 
@@ -440,6 +444,8 @@ python3 .agents/hooks/scripts/pre-tool-guard.py --check app/domain/*.kt  # 指�
 スクリプトは、インストールしたターゲットのフォルダ配下にあります: `.agents/`（agy、codex）、`.claude/` または `.cursor/`。終了コード: 0 は問題なし、1 は問題あり、2 は git リポジトリの外でファイルが指定されていない場合です。指定したファイルはリポジトリのトップを基準にチェックされるため、どのサブフォルダから実行しても `.agentic/project.json` が適用されます。
 
 `install.sh --project <dir> --git-hook` はこれを `.git/hooks/pre-commit` としてインストールするため、誰が（あるいは何が）コードを書いたかにかかわらず、すべてのコミットがチェックされます。`git commit --no-verify` で 1 回だけスキップできます。すでに `pre-commit` フック（Husky、pre-commit フレームワーク、独自のもの）がある場合はそのまま残され、インストーラーがそこに追加すべき行を表示します。`--project` がリポジトリのサブフォルダである場合（リポジトリのルートに対してインストーラーを実行してください）や、`core.hooksPath` がリポジトリの外を指している場合（代わりにインストーラーがそこに追加すべき行を表示します）は、フックはインストールされません。エージェントが git フックを書き込む・削除する、または `core.hooksPath` を変更する前には、ガードが確認を求めます。
+
+同じフラグで `.git/hooks/commit-msg` もインストールされます。このフックはコミットメッセージから AI の帰属表示の行を取り除き、コミットをそのまま進めます（パターンは `[attribution-guard]` と同じです。§2）。`git commit -F <file>` や、人またはガードのないエージェントによるコミットを含め、すべてのコミットで実行されます。メッセージを自分で確認するには `python3 .agents/hooks/scripts/pre-tool-guard.py --strip-attribution <メッセージファイル>` を使います。既存の `commit-msg` フックには手を加えず、追加すべき行をインストーラーが表示します。サブフォルダーと `core.hooksPath` に関する制限は `pre-commit` と同じです。`python3` がない場合、フックは警告を出し、コミットは変更されずに通ります。`git commit --no-verify` は両方のフックをスキップします。
 
 **制限事項。**
 - コミット時のチェックが対象とするのはファイルだけです。コマンドのルール（`git push`、`maestro test` の直接実行、`curl | sh`、マルチデバイスでのインストール）にはエージェントのフックが必要なため、適用されるのは Claude Code と Antigravity だけです。

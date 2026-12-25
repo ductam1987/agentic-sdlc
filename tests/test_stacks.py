@@ -254,6 +254,76 @@ class Targets(ProjectCase):
         self.assertIn("default · stack android", self.run_task("targets").stdout)
 
 
+class SharedCodeAndSizeGroups(ProjectCase):
+    config = {"size_groups": ["app/src/main/res/values*/strings.xml", "ios/*.lproj/Localizable.strings", 7, ""],
+              "targets": [
+                  {"name": "shared", "path": "shared", "stack": "other", "also_verify": ["android", "ios", "desktop"]},
+                  {"name": "android", "path": "app", "stack": "android", "also_verify": "ios"},
+                  {"name": "ios", "path": "ios", "stack": "ios"},
+              ]}
+
+    def run_task(self, *args):
+        return subprocess.run([sys.executable, "-I", str(RUN_TASK), *args], cwd=self.root, capture_output=True, text=True,
+                              env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
+
+    def put(self, rel, lines):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"line {n}\n" for n in range(lines)))
+
+    def test_also_verify_is_printed_for_the_target_that_owns_changed_files(self):
+        out = self.run_task("targets", "shared/src/Money.kt").stdout
+        lines = {line.split(" · ")[0]: line for line in out.splitlines()}
+        self.assertTrue(lines["shared"].endswith("1 file: shared/src/Money.kt · also verify: android, ios"), out)
+        self.assertNotIn("also verify", lines["android"])
+        self.assertNotIn("also verify", lines["ios"])
+
+    def test_also_verify_is_silent_when_the_target_owns_nothing(self):
+        out = self.run_task("targets", "ios/App.swift").stdout
+        self.assertNotIn("also verify", out)
+
+    def test_unknown_also_verify_names_are_reported(self):
+        out = self.run_task("targets", "ios/App.swift").stdout
+        self.assertIn("run-task: target `shared`: `also_verify` names no target `desktop`", out)
+        self.assertIn("run-task: target `android`: `also_verify` must be a list of target names", out)
+
+    def test_size_counts_a_group_as_one_file_and_its_largest_member(self):
+        git(self.root, "init", "-q")
+        self.put("app/src/main/res/values/strings.xml", 2)
+        self.put("app/Main.kt", 10)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "base")
+        self.put("app/src/main/res/values/strings.xml", 42)        # 40 added
+        self.put("app/src/main/res/values-vi/strings.xml", 30)     # untracked, 30 lines
+        self.put("app/src/main/res/values-ja/strings.xml", 35)     # untracked, 35 lines
+        self.put("app/Main.kt", 15)                                # 5 added
+        self.put("shared/src/Money.kt", 20)                        # untracked, 20 lines
+        self.put("plans/T-1/flow-task.md", 99)                     # workflow file: not counted
+        proc = self.run_task("size")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        first = proc.stdout.splitlines()[0]
+        self.assertEqual(first, "size · 3 files · 65 lines (5 files, 130 lines before size_groups)")
+        self.assertIn("group `app/src/main/res/values*/strings.xml` · 3 files count as 1 · 40 lines "
+                      "(largest: app/src/main/res/values/strings.xml)", proc.stdout)
+
+    def test_size_of_named_files_only(self):
+        git(self.root, "init", "-q")
+        self.put("app/Main.kt", 15)
+        self.put("shared/src/Money.kt", 20)
+        proc = self.run_task("size", "app/Main.kt")
+        self.assertEqual(proc.stdout.splitlines()[0], "size · 1 file · 15 lines")
+
+    def test_size_without_groups_or_changes(self):
+        git(self.root, "init", "-q")
+        (self.root / ".agentic" / "project.json").write_text("{}")
+        self.assertEqual(self.run_task("size").stdout.strip(), "size · 0 files · 0 lines")
+
+    def test_size_outside_git_says_so(self):
+        proc = self.run_task("size")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("not a git work tree", proc.stdout)
+
+
 class InstallerAndWorktree(unittest.TestCase):
     def install(self, project, *flags):
         return subprocess.run(["bash", str(ROOT / "install.sh"), "--project", str(project), "--target", "claude",
@@ -311,7 +381,8 @@ class SkillWording(unittest.TestCase):
         for name in ("flow-task", "flow-bug"):
             text = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             for phrase in ("## Stack", "run-task.py build|unit_test|lint|e2e", "never guess a command",
-                           "run-task.py targets", "--target <name>", "`ios`"):
+                           "run-task.py targets", "--target <name>", "`ios`", "run-task.py size", "size_groups",
+                           "also verify", "not run"):
                 self.assertIn(phrase, text, name)
         self.assertIn("## Not an Android project?", (ROOT / "skills/test-runner/SKILL.md").read_text(encoding="utf-8"))
         self.assertIn("domain_rules", (ROOT / "skills/code-domain/SKILL.md").read_text(encoding="utf-8"))

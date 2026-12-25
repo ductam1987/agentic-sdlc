@@ -12,5 +12,6 @@
   },
   "secret_paths": [],
   "domain_rules": [],
+  "size_groups": [],
   "targets": []
 }

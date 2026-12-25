@@ -28,13 +28,15 @@ Then, for each target:
   - Where this skill says "on device", prove with `tasks.e2e` instead: write the test in the project's own framework (XCUITest, Playwright, an API test ...), next to the existing tests, one test per acceptance line, and run it with `run-task.py e2e`. Skip `test-author`, `suite-runner.py`, Maestro and every APK or emulator step.
   - The fail-first reproduction, the negative control and the loop limit still apply.
 - **A ticket that crosses targets** (an API change plus its clients): every target is proven with its own tools, the provider before its consumers, and the report lists the result per target. The size limits of this skill count the whole diff, not each target.
+- **Shared code** (a target whose line ends with `also verify: <names>`, such as a Kotlin Multiplatform module): its files have one owner but run on those targets too. After the owner's own checks, run `run-task.py build --target <name>` and `run-task.py unit_test --target <name>` for each name listed, and report each result. A task that is not configured there is reported as "not run", never guessed.
+- **Size limits:** count with `python3 skills/test-runner/scripts/run-task.py size` (no files = the changed files). Files that match one glob under `size_groups` in `.agentic/project.json` (one string catalog per language) count as one file, and only the largest member's changed lines count. The scope allowlist still lists every file.
 
 ## Commit policy
 
 Read `commit_policy` in `.agentic/project.json` (`rules/code-hygiene.md` §5).
 
 - **Empty or `user` (default):** this skill never stages or commits. Follow it as written: where it says "the user commits", print the commands and stop.
-- **`agent`:** the gates and the report stay the same. Where this skill says "the user commits" (Gate 3 and Phase 5), wait for the user's approval at that point, then stage the reported files by name, run a plain `git commit` with the drafted message yourself and show `git log -1 --stat`. Never commit before that approval, never with AI attribution, and never push, amend, merge or rebase: print the push command for the user.
+- **`agent`:** the gates and the report stay the same. Where this skill says "the user commits" (Gate 3 and Phase 5), wait for the user's approval at that point, then stage the reported files by name, run a plain `git commit` with the drafted message yourself and show `git log -1 --stat`. Never commit before that approval, never with AI attribution, and never push, amend, merge or rebase: print the push command for the user. The guard denies `git add -A`, `git add .` and `git commit -a`, and denies a message that carries AI attribution: fix the command and retry. It asks the user before `--no-verify`, `git reset --soft|--mixed <ref>` and `git branch -D`; do not use them to get a commit through.
 
 ## State — `plans/<TICKET>/flow-bug.md`
 
@@ -80,8 +82,8 @@ recorded phase. Never redo a passed gate.
       state tried). A NEEDS-INFO question the device can answer (which value is sent, what the server
       returns) is answered here, not carried to Gate 1.
 4. Pick the track and record it in the state file:
-   - **Fast**: fix ≤5 lines, one file, and no change to a business flow (only a wrong value, a guard,
-     or a mapping). Skip step 5. The regression plan = the repro line + one adjacent flow.
+   - **Fast**: fix ≤5 lines, one file (as `run-task.py size` counts them, see Stack: `size_groups`), and no
+     change to a business flow (only a wrong value, a guard, or a mapping). Skip step 5. The regression plan = the repro line + one adjacent flow.
    - **Full**: anything else.
 5. Blast radius + regression (Full only): invoke `guard-blast` (Mode 2: Bug Fix Blast Radius & Regression Guard) using the `test-hunter` DIAGNOSIS:
    a. Map the 3 perimeters: **Direct Impact (strict Allowlist)**, **Downstream Impact (consumers/dependent screens)**, and **Explicit Non-Impact (perimeter)**.

@@ -3,6 +3,7 @@
 
   run-task.py build | unit_test | lint | e2e [--target NAME] [--tail N] [--timeout SECONDS] [-- extra args]
   run-task.py targets [FILE ...]
+  run-task.py size [FILE ...]
 
 Works for any stack (Gradle, npm, pytest, go, mvn, xcodebuild ...): the command is whatever `tasks.<name>`
 says. The full output goes to `.agentic/runs/<task>-<stamp>.log`; the agent sees one summary line, plus the
@@ -12,7 +13,12 @@ A project that holds several platforms lists them under `targets`, each {"name",
 `--target NAME` runs that target's command inside its folder; it never borrows a command from the top level
 or from another target. `targets` prints every target with its stack and the files it owns: the files named,
 or the changed and untracked files when none are named (agent and plan folders left out). The deepest
-matching folder owns a file.
+matching folder owns a file. A target may list `also_verify: ["<target>", ...]`: code it owns runs on those
+targets too (a shared module), so `targets` prints them when that target owns changed files.
+
+`size` counts the changed files and changed lines (added + deleted; every line of an untracked file) the flow
+size limits apply to. Files matching one glob under `size_groups` (one string catalog per language) count as
+one file, and only the largest member's lines count. `*` in a glob also crosses folders.
 
 The configured command is first shown to the installed guard hook. If the guard would deny it or ask about it
 (commit, push, secret file, download piped into a shell ...), it is not run here.
@@ -24,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import json
 import os
 import pathlib
@@ -37,6 +44,7 @@ import time
 PROJECT_CONFIG = ".agentic/project.json"
 TASKS = ("build", "unit_test", "lint", "e2e")
 LIST_TARGETS = "targets"
+SIZE = "size"
 DEFAULT_STACK = "android"
 TARGET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # the name becomes part of a log file name
 # Agent and workflow files belong to no platform; they are left out of the changed-file listing.
@@ -82,12 +90,22 @@ def load_targets(root: pathlib.Path, config: dict) -> tuple[list[dict], list[str
             continue
         stack = entry.get("stack")
         tasks = entry.get("tasks")
+        also = entry.get("also_verify", [])
+        if not (isinstance(also, list) and all(isinstance(a, str) for a in also)):
+            problems.append(f"target `{name}`: `also_verify` must be a list of target names")
+            also = []
         targets.append({
             "name": name,
+            "also_verify": also,
             "path": folder.relative_to(root).as_posix(),  # "." for the project root
             "stack": stack.strip() if isinstance(stack, str) and stack.strip() else project_stack(config),
             "tasks": tasks if isinstance(tasks, dict) else {},
         })
+    names = {t["name"] for t in targets}
+    for target in targets:
+        for unknown in [a for a in target["also_verify"] if a not in names]:
+            problems.append(f"target `{target['name']}`: `also_verify` names no target `{unknown}`")
+        target["also_verify"] = [a for a in target["also_verify"] if a in names and a != target["name"]]
     return targets, problems
 
 
@@ -146,11 +164,67 @@ def list_targets(root: pathlib.Path, config: dict, named: list[str]) -> int:
         target = owner(targets, rel_file)
         (owned[target["name"]] if target else orphans).append(rel_file)
     for target in targets:
-        print(f"{target['name']} · stack {target['stack']} · path {target['path']}/ · {describe_files(owned[target['name']])}")
+        also = target["also_verify"] if owned[target["name"]] else []
+        print(f"{target['name']} · stack {target['stack']} · path {target['path']}/ · {describe_files(owned[target['name']])}"
+              + (f" · also verify: {', '.join(also)}" if also else ""))
     if orphans:
         print(f"(no target) · {describe_files(orphans)}")
     for problem in problems:
         print(f"run-task: {problem}")
+    return 0
+
+
+def changed_lines(root: pathlib.Path) -> dict[str, int] | None:
+    """{file: added + deleted lines} for changed files, every line for untracked ones; None outside a repository."""
+    try:
+        inside = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=root, capture_output=True, text=True)
+        diff = subprocess.run(["git", "diff", "--numstat", "--relative", "HEAD"], cwd=root, capture_output=True, text=True)
+    except OSError:
+        return None
+    if inside.returncode != 0:
+        return None
+    sizes: dict[str, int] = {}
+    for line in diff.stdout.splitlines() if diff.returncode == 0 else []:
+        added, deleted, name = line.split("\t", 2)
+        sizes[name] = sum(int(n) for n in (added, deleted) if n.isdigit())  # a binary file shows "-"
+    for name in changed_files(root):
+        if name not in sizes:
+            try:
+                sizes[name] = len((root / name).read_text(encoding="utf-8", errors="replace").splitlines())
+            except OSError:
+                sizes[name] = 0
+    return {name: count for name, count in sizes.items() if not name.startswith(TOOLING_PREFIXES)}
+
+
+def report_size(root: pathlib.Path, config: dict, named: list[str]) -> int:
+    sizes = changed_lines(root)
+    if sizes is None:
+        print(f"run-task: {root} is not a git work tree; `size` counts the changes since the last commit.")
+        return 2
+    if named:
+        wanted = {pathlib.Path(n).resolve().relative_to(root).as_posix() if pathlib.Path(n).is_absolute() else
+                  pathlib.PurePosixPath(n).as_posix() for n in named}
+        sizes = {name: count for name, count in sizes.items() if name in wanted}
+    globs = [g for g in config.get("size_groups") or [] if isinstance(g, str) and g.strip()] \
+        if isinstance(config.get("size_groups"), list) else []
+    groups: dict[str, list[str]] = {}
+    files, lines = 0, 0
+    for name, count in sizes.items():
+        glob = next((g for g in globs if fnmatch.fnmatchcase(name, g)), None)
+        if glob is None:
+            files, lines = files + 1, lines + count
+        else:
+            groups.setdefault(glob, []).append(name)
+    notes = []
+    for glob, members in groups.items():
+        largest = max(members, key=lambda m: sizes[m])
+        files, lines = files + 1, lines + sizes[largest]
+        if len(members) > 1:
+            notes.append(f"group `{glob}` · {len(members)} files count as 1 · {sizes[largest]} lines (largest: {largest})")
+    plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"
+    before = f" ({plural(len(sizes), 'file')}, {plural(sum(sizes.values()), 'line')} before size_groups)" if notes else ""
+    print(f"size · {plural(files, 'file')} · {plural(lines, 'line')}{before}")
+    print("\n".join(notes), end="\n" if notes else "")
     return 0
 
 
@@ -200,18 +274,20 @@ def stop_process_group(proc: subprocess.Popen, grace: float = 5.0) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("task", choices=(*TASKS, LIST_TARGETS))
+    parser.add_argument("task", choices=(*TASKS, LIST_TARGETS, SIZE))
     parser.add_argument("--target", help=f"name of an entry under `targets` in {PROJECT_CONFIG}; its command runs in its folder")
     parser.add_argument("--tail", type=int, default=40, help="lines of output shown when the command fails (default 40)")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds before the command is stopped (default 1800)")
     parser.add_argument("extra", nargs="*", help="after `--`: arguments appended to the configured command; "
-                                                         "for `targets`: the files to look up")
+                                                         "for `targets` and `size`: the files to look at")
     args = parser.parse_args()
 
     root = project_root()
     config = load_config(root)
     if args.task == LIST_TARGETS:
         return list_targets(root, config, args.extra)
+    if args.task == SIZE:
+        return report_size(root, config, args.extra)
 
     targets, _ = load_targets(root, config)
     names = ", ".join(t["name"] for t in targets)

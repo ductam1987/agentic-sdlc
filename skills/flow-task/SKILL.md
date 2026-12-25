@@ -26,13 +26,15 @@ Then, for each target:
   - Where this skill says "on device", prove with `tasks.e2e` instead: write the test in the project's own framework (XCUITest, Playwright, an API test ...), next to the existing tests, one test per acceptance line, and run it with `run-task.py e2e`. Skip `test-author`, `suite-runner.py`, Maestro and every APK or emulator step.
   - The fail-first reproduction, the negative control and the loop limit still apply.
 - **A ticket that crosses targets** (an API change plus its clients): every target is proven with its own tools, the provider before its consumers, and the report lists the result per target. The size limits of this skill count the whole diff, not each target.
+- **Shared code** (a target whose line ends with `also verify: <names>`, such as a Kotlin Multiplatform module): its files have one owner but run on those targets too. After the owner's own checks, run `run-task.py build --target <name>` and `run-task.py unit_test --target <name>` for each name listed, and report each result. A task that is not configured there is reported as "not run", never guessed.
+- **Size limits:** count with `python3 skills/test-runner/scripts/run-task.py size` (no files = the changed files). Files that match one glob under `size_groups` in `.agentic/project.json` (one string catalog per language) count as one file, and only the largest member's changed lines count. The scope allowlist still lists every file.
 
 ## Commit policy
 
 Read `commit_policy` in `.agentic/project.json` (`rules/code-hygiene.md` §5).
 
 - **Empty or `user` (default):** this skill never stages or commits. Follow it as written: where it says "the user commits", print the commands and stop.
-- **`agent`:** the gates and the report stay the same. Where this skill says "the user commits" (Gate 3, a finished step on the Sliced track, and Phase 5), wait for the user's approval at that point, then stage the reported files by name, run a plain `git commit` with the drafted message yourself and show `git log -1 --stat`. Never commit before that approval, never with AI attribution, and never push, amend, merge or rebase: print the push command for the user.
+- **`agent`:** the gates and the report stay the same. Where this skill says "the user commits" (Gate 3, a finished step on the Sliced track, and Phase 5), wait for the user's approval at that point, then stage the reported files by name, run a plain `git commit` with the drafted message yourself and show `git log -1 --stat`. Never commit before that approval, never with AI attribution, and never push, amend, merge or rebase: print the push command for the user. The guard denies `git add -A`, `git add .` and `git commit -a`, and denies a message that carries AI attribution: fix the command and retry. It asks the user before `--no-verify`, `git reset --soft|--mixed <ref>` and `git branch -D`; do not use them to get a commit through.
 
 ## State — `plans/<TICKET>/flow-task.md`
 
@@ -74,7 +76,7 @@ Targets: <name> (<stack>), ...            ← only when the project has `targets
      - *Errors & Resiliency:* Timeouts, 4xx/5xx, offline fallback, retry.
      - *Lifecycle & Stored Invariants:* Process death (`adb shell am kill`), configuration change / rotate, back/reopen.
 5. **Track Selection:**
-   - **Fast:** Diff ≤ 150 lines, ≤ 4 files, 1 self-contained step (`step-01`).
+   - **Fast:** Diff ≤ 150 lines, ≤ 4 files, 1 self-contained step (`step-01`). Lines and files are the ones `run-task.py size` prints (see Stack: `size_groups`).
    - **Sliced:** Diff 150–600 lines → split into 2–3 lightweight steps (≤ 300 lines each):
      - `step-01`: Domain/business logic & validation (no-UI).
      - `step-02`: UI layout, MVI wiring, and mock integration.
@@ -97,7 +99,7 @@ Wait for user decision. Record user response under **Decision & Step Ladder**.
 4. **Implementation under `rules/code-hygiene.md`:**
    - Code strictly the current step.
    - Apply YAGNI & Simplify: flatten nesting with guard clauses, strip debug logs and speculative params.
-5. **Scope Check:** Run `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` (ignore `plans/`, `.maestro/`) against the Direct Impact Allowlist. Max 300 lines diff (excluding `res/`).
+5. **Scope Check:** Run `git diff --name-only HEAD` plus `git ls-files --others --exclude-standard` (ignore `plans/`, `.maestro/`) against the Direct Impact Allowlist. Max 300 lines diff (excluding `res/`), counted with `run-task.py size`.
 6. **Unit Tests & Decoupled Compile:**
    - Add unit tests for new logic (at most 1 test file per step).
    - Run the project linter: `tasks.lint` from `.agentic/project.json`, else whichever of `ktlintCheck`, `spotlessCheck`, `detekt` the build defines. None defined → say so and continue.

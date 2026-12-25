@@ -51,9 +51,12 @@ Everything below drives an Android device. When the code under test has any othe
 ```bash
 python3 skills/test-runner/scripts/run-task.py unit_test | lint | build | e2e [--target <name>] [-- <extra args>]
 python3 skills/test-runner/scripts/run-task.py targets [<file> ...]
+python3 skills/test-runner/scripts/run-task.py size [<file> ...]
 ```
 
-A repository with several platforms lists them under `targets` in the config, each with its own folder, `stack` and `tasks`. `run-task.py targets` prints them and which one owns each file (the changed files when none are named); the stack of the owning target decides, not the top-level `stack`. Only files of an `android` target use the device runner below. `--target <name>` runs that target's command inside its folder.
+A repository with several platforms lists them under `targets` in the config, each with its own folder, `stack` and `tasks`. `run-task.py targets` prints them and which one owns each file (the changed files when none are named); the stack of the owning target decides, not the top-level `stack`. Only files of an `android` target use the device runner below. `--target <name>` runs that target's command inside its folder. A target that lists `also_verify` (shared code such as a Kotlin Multiplatform module) gets ` · also verify: <names>` on its line when it owns changed files: run `build` and `unit_test` of those targets too.
+
+`run-task.py size` prints the changed files and changed lines the flow size limits count. Files matching one glob under `size_groups` in the config count as one file, with the lines of the largest member only.
 
 It runs `tasks.<name>` from the config, writes the full output to `.agentic/runs/`, and prints `PASS` / `FAIL` with the tail of the log on failure. Exit 2 means the task is not configured: report it as "not run" and ask for the command. Exit 3 means the guard would not allow the configured command. Do not call the test tool directly to work around either.
 

@@ -55,7 +55,7 @@ Then ask in one round, only the questions that apply:
 
 "Back up" means `python3 skills/context-init/scripts/context.py backup <paths>`. It moves the old files into the git directory, where they can never be staged.
 
-If `tasks` in `.agentic/project.json` is empty, say so and fill it with the user first: the instruction file points at it instead of repeating commands. When the build manifests show more than one platform in this repository (for example `android/build.gradle*` next to `ios/*.xcodeproj`, `web/package.json` and `server/go.mod`), propose one entry per platform under `targets` (`name`, `path`, `stack`, `tasks`) and confirm it with the user; `python3 skills/test-runner/scripts/run-task.py targets` shows the result.
+If `tasks` in `.agentic/project.json` is empty, say so and fill it with the user first: the instruction file points at it instead of repeating commands. When the build manifests show more than one platform in this repository (for example `android/build.gradle*` next to `ios/*.xcodeproj`, `web/package.json` and `server/go.mod`), propose one entry per platform under `targets` (`name`, `path`, `stack`, `tasks`) and confirm it with the user; `python3 skills/test-runner/scripts/run-task.py targets` shows the result. A module whose code runs on several of those platforms (Kotlin Multiplatform `shared/`) is its own target with `also_verify: ["<target>", ...]`; files that always change together (one string catalog per language) go under `size_groups` as a glob.
 
 ### Step 1: Gather facts (read-only)
 

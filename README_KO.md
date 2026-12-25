@@ -3,7 +3,7 @@
 > 🌐 **언어:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | **한국어** | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **아키텍처 및 사례 연구:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
-> **풀스택 팀을 위한 프로덕션급, 언어 독립적 엔지니어링 하네스 — 현재 Android, 백엔드, 웹을 지원하며 iOS는 지원 예정입니다.** 가장 깊이 있는 도구(온디바이스 Maestro 러너)는 Android에 제공되며, 다른 스택은 `.agentic/project.json`을 통해 연결됩니다(§4.6).  
+> **풀스택 팀을 위한 프로덕션급, 언어 독립적 엔지니어링 하네스 — Android, iOS, 백엔드, 웹을 단독으로든 하나의 저장소에 함께 있든 지원합니다.** 가장 깊이 있는 도구(온디바이스 Maestro 러너)는 Android에 제공되며, 다른 스택은 `.agentic/project.json`에 적은 자체 명령으로 연결되고, 여러 플랫폼이 있는 저장소는 각 플랫폼을 target으로 나열합니다(§4.6).  
 > **11개의 전문 SDLC 에이전트 스킬**, **1개의 상시 적용 핵심 규칙(`rules/code-hygiene.md`)**, **1개의 제로 토큰 PreToolUse 훅(`hooks/hooks.json`)**으로 구동되며, AI 코딩 어시스턴트를 예측 불가능한 코드 생성기에서 규율 있고 회귀 없는 모바일 엔지니어링 파트너로 바꾸기 위해 만들어졌습니다.
 
 ---
@@ -82,7 +82,7 @@ LLM은 컨텍스트가 커지면 지시를 잊을 수 있지만, Python 스크�
 - **`[domain-purity-guard]`:** `/domain/` 내부에서 `import android.*` 또는 `import androidx.*`를 도입하는 모든 파일 쓰기/편집을 거부합니다. 다른 언어의 경우 `.agentic/project.json`의 `domain_rules`에 폴더와 금지 모듈을 지정합니다(§4.6).
 - **`[maestro-static-gate]`:** `ac-NN-<slug>.yaml` 명명 규칙을 위반하거나, 하드코딩된 좌표 탭(`point: x, y`)을 사용하거나, 어서션을 누락한 `.maestro/**/*.yaml` 쓰기/편집을 거부합니다.
 - **`[command-safety-guard]`:** 원시 `maestro test` CLI 호출을 거부하고(컨텍스트 낭비를 막기 위해 `suite-runner.py` 사용을 강제), 파괴적인 Git/ADB 명령(`git reset --hard`, `git push --force`, `adb uninstall`)에는 명시적인 사용자 확인(`force_ask`)을 강제합니다.
-- **`[git-ownership-guard]`:** 커밋은 오직 사용자만 생성합니다. `git commit` 및 커밋을 생성하는 기타 명령(`--no-commit` 없는 `merge`, `cherry-pick`, `revert`, `am`)을 거부하고, `git rebase` / `git pull` 전에는 확인을 요청합니다. 스킬은 보고서, AI 출처 표기가 없는 커밋 메시지 제안, 사용자가 실행할 명령으로 마무리됩니다. `--register-hooks`를 사용하면 Claude Code 자체의 커밋/PR 출처 표기도 비활성화됩니다(`settings.json`의 `attribution`).
+- **`[git-ownership-guard]`:** 커밋은 오직 사용자만 생성합니다. `git commit` 및 커밋을 생성하는 기타 명령(`--no-commit` 없는 `merge`, `cherry-pick`, `revert`, `am`)을 거부하고, `git rebase` / `git pull` 전에는 확인을 요청합니다. 스킬은 보고서, AI 출처 표기가 없는 커밋 메시지 제안, 사용자가 실행할 명령으로 마무리됩니다. `--register-hooks`를 사용하면 Claude Code 자체의 커밋/PR 출처 표기도 비활성화됩니다(`settings.json`의 `attribution`). **선택 사항:** `.agentic/project.json`에 `"commit_policy": "agent"`를 설정하면(§4.4) 일반 `git commit`은 통과합니다. `--amend`, `merge`, `cherry-pick`, `revert`, `am`, `git push`는 먼저 사용자에게 묻습니다.
 - **`[multi-device-guard]`:** `ANDROID_SERIAL` 없이 $\ge 2$대의 에뮬레이터/디바이스가 활성화된 상태에서 격리되지 않은 `./gradlew ... install...` 실행을 거부하여 병렬 에이전트 간 교차 배포 충돌을 방지합니다.
 - **`[secrets-guard]`:** `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`와 다른 스택에서 흔한 자격 증명(`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, SSH 개인 키, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`)의 읽기/편집을 거부하며, 이를 언급하는 모든 셸 명령 전에 확인을 요청합니다. `.agentic/project.json`의 `secret_paths`로 프로젝트별 이름을 추가할 수 있습니다.
 - **`[agent-config-guard]`:** 에이전트가 자신을 제어하는 대상을 편집하기 전에 확인을 요청합니다. 대상은 `settings.json` / `settings.local.json`, `hooks.json`, MCP 목록(`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/` 아래에 설치된 규칙, 훅, 스킬 스크립트, 그리고 git 훅(`.git/hooks/*` 쓰기 또는 삭제, `core.hooksPath` 변경)입니다. 이 가드가 없으면 에이전트가 파일 쓰기 한 번으로 가드를 꺼 버릴 수 있습니다.
@@ -105,7 +105,7 @@ LLM은 컨텍스트가 커지면 지시를 잊을 수 있지만, Python 스크�
 | **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` 또는 CLI | Test (Execution) | ANSI 터미널 실시간 스트리밍, 실패 스냅샷, 토큰 낭비 0 프리셋을 갖춘 대용량 테스트 러너입니다. |
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | Flow (Orchestration) | 3개의 사람 검토 게이트를 갖춘 버그 전체 라이프사이클 오케스트레이터입니다(Understand $\to$ Fix $\to$ Prove $\to$ Report). |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | Flow (Orchestration) | 사전 계약 없이 동작하는 독립형 스프린트 작업 오케스트레이터입니다(Understand $\to$ Build $\to$ Prove $\to$ Report). |
-| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Delivery) | 테스트 증거와 검증된 주장에 비추어 git diff를 감사하고, Conventional Commit 메시지와 MR 본문 초안을 작성합니다(커밋은 절대 하지 않음). |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Delivery) | 테스트 증거와 검증된 주장에 비추어 git diff를 감사하고, Conventional Commit 메시지와 MR 본문 초안을 작성합니다(`commit_policy`가 `agent`일 때만 커밋함, §4.4). |
 | **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | Onboard (Context) | 실제 코드를 바탕으로 프로젝트 지침 파일과 크기 예산이 정해진 6개 파일의 메모리 뱅크를 작성합니다. 프로젝트 파일만 다루며 시크릿 여부를 검사합니다. |
 
 ---
@@ -246,8 +246,9 @@ chmod +x install.sh
 # 또는 Antigravity(.agents/)에만 설치
 ./install.sh --project /path/to/your-android-app --target agy
 
-# 백엔드 또는 웹 저장소: 스택을 기록하여 flow 스킬이 디바이스 러너 대신 run-task.py를 사용하도록 함 (§4.6)
-./install.sh --project /path/to/your-service --target claude --stack backend
+# iOS, 백엔드 또는 웹 저장소: 스택을 기록하여 flow 스킬이 디바이스 러너 대신 run-task.py를 사용하도록 함 (§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend   # ios | web | other
+# 하나의 저장소에 여러 플랫폼: 저장소 루트에 한 번 설치한 뒤 "targets"에 나열 (§4.6)
 
 # 또는 Claude Code(.claude/)에만 설치
 ./install.sh --project /path/to/your-android-app --target claude
@@ -303,10 +304,12 @@ Cursor는 전역 규칙 파일을 읽지 않습니다. `~/.cursor/rules/code-hyg
 | `apk_glob` | `--install`이 프로젝트 루트 기준으로 이 패턴과 일치하는 가장 최신 APK를 선택 | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
 | `tasks.build` (또는 `tasks.assemble`) / `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | 스킬이 `./gradlew assembleDebug` / `testDebugUnitTest` / 린터 대신 실행하는 명령. `tasks.e2e`는 Android 이외 스택에서만 사용 | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | 가드가 내장 목록에 더해 사용. `name/` = 경로 내 어디에 있든 해당 폴더, 그 외는 파일 이름에 대한 glob | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+| `commit_policy` | 가드, 상시 적용 규칙, flow 스킬이 사용. `user`(기본값, 비어 있을 때도 동일): 에이전트는 스테이징도 커밋도 하지 않습니다. `agent`: 사용자가 게이트를 승인한 뒤 에이전트가 보고한 파일을 이름으로 스테이징하고 일반 `git commit`을 실행합니다. push, amend, merge, cherry-pick, revert는 여전히 사용자의 승인이 필요합니다 | `"agent"` |
 
 - `apk_glob`이 없으면, 둘 이상의 variant의 디버그 APK가 존재할 때 `--install`이 중단됩니다. 가장 최신 APK가 프로덕션을 가리킬 수 있기 때문입니다.
 - 에이전트가 이 파일을 편집하기 전에 가드가 확인을 요청합니다. 셸을 통한 편집은 탐지되지 않습니다.
-- `stack`, `tasks.build`, `tasks.e2e`, `domain_rules`는 §4.6에서 설명합니다. `tasks.assemble`은 여전히 빌드 명령으로 읽힙니다.
+- **`commit_policy`**는 선택 사항입니다(`install.sh --commit-policy agent`가 새 설정 파일에 기록합니다). `agent`로 바꾼 뒤에는 `install.sh ... --register-hooks`를 다시 실행하세요. 설정 스크립트가 Claude Code의 거부 목록에서 `Bash(git commit *)`를 제외합니다. `--global` 설치는 이 거부 규칙을 항상 유지하므로 직접 제거해야 합니다. 에이전트는 사용자가 승인한 게이트 이후에만 커밋하고, push하지 않으며, AI 출처 표기를 넣지 않습니다. Cursor와 Codex에서는 이를 강제하는 장치가 없으며 규칙 문서일 뿐입니다.
+- `stack`, `tasks.build`, `tasks.e2e`, `domain_rules`, `targets`는 §4.6에서 설명합니다. `tasks.assemble`은 여전히 빌드 명령으로 읽힙니다.
 - 복사된 스킬은 설치된 경로(`.claude/skills/...`)로 스크립트를 가리킵니다. `--symlink`를 사용하면 문서는 저장소 경로 `skills/...`를 유지합니다.
 
 ### 4.5. 프로젝트 컨텍스트: 지침 파일 및 메모리 뱅크 (`/context-init`)
@@ -333,20 +336,20 @@ Cursor는 전역 규칙 파일을 읽지 않습니다. `~/.cursor/rules/code-hyg
 - **백업은 커밋될 수 없음.** `context.py backup`은 이전 파일을 `<git-dir>/agentic-backup/<timestamp>/`로 이동합니다.
 - **한계.** 시크릿 스캔은 패턴 기반 휴리스틱이지 증명이 아닙니다. 파일 작성은 에이전트가 읽은 코드를 바탕으로 수행하므로 한 번은 검토하세요. 검사로는 어떤 진술이 사실인지 판단할 수 없습니다.
 
-### 4.6. Android 이외의 스택 (백엔드, 웹)
+### 4.6. Android 이외의 스택 (iOS, 백엔드, 웹)과 하나의 저장소에 여러 플랫폼
 
-Android는 이 툴킷이 원래 대상으로 만들어진 스택이며, 디바이스 러너를 갖춘 유일한 스택입니다. 백엔드와 웹 저장소에서는 디바이스에 의존하지 않는 부분을 사용할 수 있습니다.
+Android는 이 툴킷이 원래 대상으로 만들어진 스택이며, 디바이스 러너를 갖춘 유일한 스택입니다. iOS, 백엔드, 웹 코드에서는 Android 디바이스에 의존하지 않는 부분을 사용할 수 있습니다.
 
-| 구성 요소 | Android | 백엔드 / 웹 |
+| 구성 요소 | Android | iOS / 백엔드 / 웹 |
 |---|---|---|
 | 상시 적용 규칙, 가드(커밋, 시크릿, 에이전트 설정, 전역 변경) | ✅ | ✅ |
 | `plan-feature`, `plan-slicing`, `test-hunter`, `guard-blast`, `ship-mr`, `context-init` | ✅ | ✅ (예시는 Android 기준) |
 | `flow-task`, `flow-bug` | ✅ 디바이스에서 | ✅ 디바이스 단계 대신 `tasks.e2e` 사용 |
 | `code-domain` | ✅ Kotlin 레퍼런스 | 워크플로는 적용됨; 언어별 레퍼런스는 아직 작성되지 않음 |
 | `test-author`, `suite-runner.py`, `device.py` (Maestro, adb) | ✅ | ❌ 사용하지 않음 |
-| iOS | — | ❌ 아직 지원하지 않음 (시뮬레이터 러너 없음) |
+| iOS 시뮬레이터 러너 (`suite-runner.py`에 해당하는 것) | — | ❌ 아직 작성되지 않음. iOS는 `tasks.e2e`로 검증합니다 (예: `xcodebuild test`를 통한 XCUITest) |
 
-`.agentic/project.json`에서 설정합니다(`install.sh --stack backend|web`이 첫 줄을 작성합니다).
+`.agentic/project.json`에서 설정합니다(`install.sh --stack ios|backend|web|other`이 첫 줄을 작성합니다).
 
 ```json
 {
@@ -364,14 +367,56 @@ Android는 이 툴킷이 원래 대상으로 만들어진 스택이며, 디바�
 }
 ```
 
-- **`stack`**은 `flow-task` / `flow-bug`에 어떤 도구가 적용되는지 알려 줍니다. 비어 있으면 `android`를 의미합니다.
+- **`stack`**은 `flow-task` / `flow-bug`에 어떤 도구가 적용되는지 알려 줍니다. `android`는 디바이스 러너를 사용하고, 그 밖의 모든 값(`ios`, `backend`, `web`, `other`)은 `tasks.*`를 사용합니다. 비어 있으면 `android`를 의미합니다.
 - **`tasks.*`**는 빌드 도구(npm, pytest, go, mvn, gradle ...)와 관계없이 하나의 스크립트를 통해 실행됩니다.
   ```bash
-  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [--target <name>] [-- <extra args>]
   ```
   전체 출력은 `.agentic/runs/<task>-<time>.log`로 저장되며, 에이전트는 `PASS` / `FAIL`과 실패 시 마지막 40줄만 봅니다. 비어 있는 작업은 설정되지 않음(종료 코드 2)으로 보고되며, 절대 추측하지 않습니다.
 - **설정된 명령은 먼저 가드를 통과합니다.** 가드가 거부하거나 확인을 요청할 명령(커밋, 푸시, 시크릿 파일)이라면 `run-task.py`는 이를 실행하지 않습니다(종료 코드 3).
 - **`domain_rules`**는 도메인 순수성 가드가 어떤 언어에서도 동작하게 합니다. `path`에 쓰는 파일이 목록에 있는 모듈을 임포트하면 거부됩니다. 이름은 모듈 전체 또는 `.`이나 `/` 앞의 접두사와 일치합니다(`express`는 `express-validator`와 일치하지 않으며, `org.springframework`는 `org.springframework.web`과 일치합니다).
+#### 하나의 저장소에 여러 플랫폼 (`targets`)
+
+최상위 `stack` 하나는 플랫폼이 하나인 저장소에 맞습니다. 저장소에 더 많은 플랫폼(Android 앱, iOS 앱, 웹 클라이언트, 서버)이 있으면 각각을 `targets`에 나열하세요. 그러면 스택은 파일이 있는 폴더에 따라 결정되므로, 웹이나 Go 버그에 더 이상 Maestro 증명을 요구하지 않고 Android 변경은 여전히 디바이스에서 검증됩니다.
+
+```json
+{
+  "stack": "android",
+  "app_pkg": "com.acme.tracker",
+  "apk_glob": "android/app/build/outputs/apk/dev/debug/*.apk",
+  "targets": [
+    { "name": "android", "path": "android", "stack": "android",
+      "tasks": { "build": "./gradlew :app:assembleDevDebug", "unit_test": "./gradlew :app:testDevDebugUnitTest", "lint": "./gradlew detekt" } },
+    { "name": "ios", "path": "ios", "stack": "ios",
+      "tasks": { "build": "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "unit_test": "xcodebuild test -scheme App -only-testing:AppTests -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "e2e": "xcodebuild test -scheme App -only-testing:AppUITests -destination 'platform=iOS Simulator,name=iPhone 16'" } },
+    { "name": "web", "path": "web", "stack": "web",
+      "tasks": { "build": "npm run build", "unit_test": "npm test --silent", "lint": "npm run lint", "e2e": "npx playwright test" } },
+    { "name": "api", "path": "server", "stack": "backend",
+      "tasks": { "build": "go build ./...", "unit_test": "go test ./...", "lint": "golangci-lint run" } }
+  ],
+  "domain_rules": [
+    { "path": "web/src/domain/", "forbid_imports": ["react", "next"] },
+    { "path": "server/internal/domain", "forbid_imports": ["github.com/gin-gonic/gin", "database/sql"] },
+    { "path": "ios/App/Domain/", "forbid_imports": ["UIKit", "SwiftUI"] }
+  ]
+}
+```
+
+```bash
+python3 skills/test-runner/scripts/run-task.py targets                    # 각 target, 그 스택, 그 target에 속한 변경 파일
+python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # 파일이 어느 target에 속하는지
+python3 skills/test-runner/scripts/run-task.py unit_test --target web     # 해당 target의 명령을 web/ 안에서 실행
+```
+
+- **target**에는 `name`(영문자, 숫자, `_`, `.`, `-`)과 프로젝트 안의 `path`가 필요합니다. `stack`의 기본값은 최상위 값이고 `tasks`는 같은 네 개의 키를 가집니다. 가장 깊게 일치하는 폴더가 파일을 소유하므로, `"."`에 둔 target이 나머지를 모두 받을 수 있습니다. 사용할 수 없는 항목은 건너뛰고 `run-task.py targets`가 알려 줍니다.
+- **target의 명령은 그 target의 폴더에서 실행되며** 로그는 `.agentic/runs/<target>-<task>-<time>.log`입니다. `--target`은 최상위 `tasks`나 다른 target으로 대체되지 않습니다. 비어 있는 작업은 설정되지 않은 것으로 보고됩니다.
+- **`--target`이 없으면** 이전처럼 최상위 `tasks`를 사용하므로, 거기에 저장소 전체용 명령을 둘 수 있습니다. 그 작업이 비어 있고 targets가 있으면 스크립트는 아무것도 실행하지 않고 target 이름을 나열합니다.
+- **`flow-task` / `flow-bug`**는 `run-task.py targets`로 시작하여 티켓이 건드리는 target을 기록하고, target마다 Android 분기 또는 일반 분기를 적용합니다. 어느 target에도 속하지 않는 파일은 Gate 1에서 질문합니다.
+- **최상위에 남는 것:** `app_pkg`, `splash_activity`, `apk_glob`(디바이스 러너는 저장소당 하나의 Android 앱을 구동합니다. `apk_glob`과 `.maestro/`는 저장소 루트 기준입니다), `secret_paths`, 그리고 원래 폴더 단위였던 `domain_rules`.
+- **다루지 않는 것.** iOS용 시뮬레이터 러너와 웹용 브라우저 러너는 없습니다. 이들은 프로젝트 자체의 `tasks.e2e`로 검증합니다. target별 도구 선택은 스킬 문서가 정하므로, 그 신뢰성은 에이전트가 이를 따르는지에 달려 있습니다. `run-task.py` 자체는 설정되지 않은 target이나 작업만 거부합니다. 저장소당 Android 앱 하나를 가정합니다. 크로스 플랫폼 프레임워크(Flutter, React Native, KMP)는 시도해 보지 않았습니다. `other`를 쓰고 각자의 명령을 설정하세요.
+
 - **한계.** 임포트 탐지는 줄 단위 패턴(`import`, `from`, `using`, `use`, `#include`, `require(`, Go 임포트 블록처럼 따옴표로 감싼 경로만 있는 줄)입니다. 따옴표로 감싼 모듈 이름만 있는 줄이 잘못 걸릴 수 있으며, 동적 임포트는 탐지되지 않습니다. `application.yml`이나 `appsettings.json` 같은 파일은 보통 일반 설정을 담기 때문에 시크릿으로 취급하지 않습니다. 필요하면 `secret_paths`에 추가하세요.
 
 ### 4.7. 다른 에이전트(Cursor, Codex, ChatGPT)와 에이전트 없이 사용하기

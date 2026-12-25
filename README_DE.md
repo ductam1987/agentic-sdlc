@@ -3,7 +3,7 @@
 > 🌐 **Sprache:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | **Deutsch**  
 > 📐 **Architektur & Fallstudien:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
-> **Ein produktionsreifes, sprachunabhängiges Engineering-Harness für Fullstack-Teams – heute für Android, Backend und Web, iOS ist geplant.** Android bringt das umfangreichste Tooling mit (On-Device-Maestro-Runner); andere Stacks werden über `.agentic/project.json` angebunden (§4.6).  
+> **Ein produktionsreifes, sprachunabhängiges Engineering-Harness für Fullstack-Teams – für Android, iOS, Backend und Web, einzeln oder gemeinsam in einem Repository.** Android bringt das umfangreichste Tooling mit (On-Device-Maestro-Runner); andere Stacks werden über ihre eigenen Befehle in `.agentic/project.json` angebunden, und ein Repository mit mehreren Plattformen führt jede als Target auf (§4.6).  
 > Angetrieben von **11 spezialisierten SDLC-Agent-Skills**, **1 stets aktiven Kernregel (`rules/code-hygiene.md`)** und **1 Zero-Token-PreToolUse-Hook (`hooks/hooks.json`)** – entwickelt, um KI-Coding-Assistenten von unberechenbaren Codegeneratoren in disziplinierte, regressionsfreie Engineering-Partner für Mobile-Entwicklung zu verwandeln.
 
 ---
@@ -82,7 +82,7 @@ LLMs können Anweisungen vergessen, wenn der Kontext wächst; Python-Skripte nic
 - **`[domain-purity-guard]`:** Verweigert jedes Schreiben/Bearbeiten einer Datei in `/domain/`, das `import android.*` oder `import androidx.*` einführt. Für andere Sprachen tragen Sie den Ordner und die verbotenen Module unter `domain_rules` in `.agentic/project.json` ein (§4.6).
 - **`[maestro-static-gate]`:** Verweigert Schreib-/Bearbeitungsvorgänge an `.maestro/**/*.yaml`, die gegen die Namenskonvention `ac-NN-<slug>.yaml` verstoßen, hartcodierte Koordinaten-Taps (`point: x, y`) verwenden oder keine Assertions enthalten.
 - **`[command-safety-guard]`:** Verweigert direkte Aufrufe der `maestro test`-CLI (erzwingt `suite-runner.py`, um Kontextverschwendung zu vermeiden) und verlangt bei destruktiven Git-/ADB-Befehlen (`git reset --hard`, `git push --force`, `adb uninstall`) eine ausdrückliche Bestätigung durch den Benutzer (`force_ask`).
-- **`[git-ownership-guard]`:** Commits erstellen ausschließlich Sie. Verweigert `git commit` und andere Befehle, die Commits erzeugen (`merge`, `cherry-pick`, `revert`, `am` ohne `--no-commit`), und fragt vor `git rebase` / `git pull` nach. Skills enden mit einem Bericht, einer vorgeschlagenen Commit-Nachricht ohne jede KI-Attribution und den Befehlen, die Sie selbst ausführen. Mit `--register-hooks` wird auch die eigene Commit-/PR-Attribution von Claude Code deaktiviert (`attribution` in `settings.json`).
+- **`[git-ownership-guard]`:** Commits erstellen ausschließlich Sie. Verweigert `git commit` und andere Befehle, die Commits erzeugen (`merge`, `cherry-pick`, `revert`, `am` ohne `--no-commit`), und fragt vor `git rebase` / `git pull` nach. Skills enden mit einem Bericht, einer vorgeschlagenen Commit-Nachricht ohne jede KI-Attribution und den Befehlen, die Sie selbst ausführen. Mit `--register-hooks` wird auch die eigene Commit-/PR-Attribution von Claude Code deaktiviert (`attribution` in `settings.json`). **Optional:** Mit `"commit_policy": "agent"` in `.agentic/project.json` (§4.4) wird ein einfaches `git commit` durchgelassen; bei `--amend`, `merge`, `cherry-pick`, `revert`, `am` und `git push` wird zuerst bei Ihnen nachgefragt.
 - **`[multi-device-guard]`:** Verweigert nicht isolierte `./gradlew ... install...`-Ausführungen, wenn $\ge 2$ Emulatoren/Geräte ohne `ANDROID_SERIAL` aktiv sind, und verhindert so Kollisionen zwischen parallelen Agenten beim Deployment.
 - **`[secrets-guard]`:** Verweigert das Lesen/Bearbeiten von `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*` sowie von Zugangsdaten, die in anderen Stacks üblich sind (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, private SSH-Schlüssel, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), und fragt vor jedem Shell-Befehl nach, der sie erwähnt. `secret_paths` in `.agentic/project.json` ergänzt projektspezifische Namen.
 - **`[agent-config-guard]`:** Fragt nach, bevor der Agent bearbeitet, was ihn selbst steuert: `settings.json` / `settings.local.json`, `hooks.json`, MCP-Listen (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), die installierten Regeln, Hook- und Skill-Skripte unter `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/` sowie Git-Hooks (Schreiben oder Entfernen von `.git/hooks/*`, Ändern von `core.hooksPath`). Ohne diesen Guard könnte ein Agent den Guard mit einem einzigen Dateischreibvorgang abschalten.
@@ -105,7 +105,7 @@ LLMs können Anweisungen vergessen, wenn der Kontext wächst; Python-Skripte nic
 | **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` oder CLI | Test (Ausführung) | Testrunner für große Testmengen mit Live-ANSI-Streaming im Terminal, Fehler-Snapshots und Presets ohne Token-Verbrauch. |
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | Flow (Orchestrierung) | Orchestriert den kompletten Bug-Lebenszyklus (Verstehen $\to$ Beheben $\to$ Nachweisen $\to$ Berichten) mit 3 menschlichen Review-Gates. |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | Flow (Orchestrierung) | Orchestriert eigenständige Sprint-Aufgaben (Verstehen $\to$ Bauen $\to$ Nachweisen $\to$ Berichten) ohne vorab festgelegten Contract. |
-| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Auslieferung) | Prüft Git-Diffs gegen Testnachweise & verifizierte Aussagen; entwirft Conventional-Commit-Nachrichten und MR-Beschreibungen (committet nie). |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Auslieferung) | Prüft Git-Diffs gegen Testnachweise & verifizierte Aussagen; entwirft Conventional-Commit-Nachrichten und MR-Beschreibungen (committet nur, wenn `commit_policy` auf `agent` steht, §4.4). |
 | **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | Onboarding (Kontext) | Schreibt aus dem echten Code die Projekt-Instruktionsdatei und eine Memory Bank aus sechs Dateien mit Größenbudget; nur Projektdateien, auf Secrets geprüft. |
 
 ---
@@ -246,8 +246,9 @@ chmod +x install.sh
 # Oder nur für Antigravity (.agents/) installieren
 ./install.sh --project /path/to/your-android-app --target agy
 
-# Ein Backend- oder Web-Repository: Stack hinterlegen, damit die Flow-Skills run-task.py statt des Geräte-Runners verwenden (§4.6)
-./install.sh --project /path/to/your-service --target claude --stack backend
+# Ein iOS-, Backend- oder Web-Repository: Stack hinterlegen, damit die Flow-Skills run-task.py statt des Geräte-Runners verwenden (§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend   # ios | web | other
+# Mehrere Plattformen in einem Repository: einmal im Wurzelverzeichnis des Repositorys installieren, dann unter "targets" auflisten (§4.6)
 
 # Oder nur für Claude Code (.claude/) installieren
 ./install.sh --project /path/to/your-android-app --target claude
@@ -303,10 +304,12 @@ Cursor liest keine globale Regeldatei: Fügen Sie `~/.cursor/rules/code-hygiene.
 | `apk_glob` | `--install` wählt die neueste APK, die diesem Muster entspricht, relativ zum Projektstamm | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
 | `tasks.build` (oder `tasks.assemble`) / `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | Die Befehle, die Skills anstelle von `./gradlew assembleDebug` / `testDebugUnitTest` / einem Linter ausführen; `tasks.e2e` nur bei Nicht-Android-Stacks | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | Der Guard, zusätzlich zu seiner eingebauten Liste. `name/` = dieser Ordner an beliebiger Stelle in einem Pfad; alles andere ist ein Glob auf den Dateinamen | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+| `commit_policy` | Der Guard, die Always-on-Regel und die Flow-Skills. `user` (Standard, auch wenn leer): Der Agent staged und committet nie. `agent`: Nachdem Sie ein Gate freigegeben haben, staged der Agent die gemeldeten Dateien namentlich und führt ein einfaches `git commit` aus; Push, Amend, Merge, Cherry-pick und Revert brauchen weiterhin Ihre Zustimmung | `"agent"` |
 
 - Ohne `apk_glob` bricht `--install` ab, wenn Debug-APKs mehrerer Varianten vorhanden sind, da die neueste auf die Produktion zeigen könnte.
 - Der Guard fragt nach, bevor ein Agent diese Datei bearbeitet. Bearbeitungen über die Shell werden nicht erkannt.
-- `stack`, `tasks.build`, `tasks.e2e` und `domain_rules` werden in §4.6 beschrieben. `tasks.assemble` wird weiterhin als Build-Befehl gelesen.
+- **`commit_policy`** ist optional (`install.sh --commit-policy agent` schreibt es in eine neue Konfiguration). Mit `agent` führen Sie nach der Änderung `install.sh ... --register-hooks` erneut aus: Das Einstellungsskript lässt dann `Bash(git commit *)` aus der Deny-Liste von Claude Code weg. Eine `--global`-Installation behält diese Deny-Regel immer; entfernen Sie sie dort von Hand. Der Agent committet erst nach dem von Ihnen freigegebenen Gate, pusht nie und fügt keine KI-Attribution hinzu. Unter Cursor und Codex erzwingt das nichts; dort ist es nur Regeltext.
+- `stack`, `tasks.build`, `tasks.e2e`, `domain_rules` und `targets` werden in §4.6 beschrieben. `tasks.assemble` wird weiterhin als Build-Befehl gelesen.
 - Kopierte Skills benennen ihre Skripte über den installierten Pfad (`.claude/skills/...`). Mit `--symlink` behalten die Dokumente den Repository-Pfad `skills/...`.
 
 ### 4.5. Projektkontext: Instruktionsdatei & Memory Bank (`/context-init`)
@@ -333,20 +336,20 @@ Designentscheidungen (alle halten die Änderung innerhalb des Projekts):
 - **Backups können nicht committet werden.** `context.py backup` verschiebt alte Dateien nach `<git-dir>/agentic-backup/<timestamp>/`.
 - **Grenzen.** Der Secret-Scan ist eine musterbasierte Heuristik, kein Beweis. Die Dateien schreibt der Agent aus dem Code, den er gelesen hat; prüfen Sie sie daher einmal – die Prüfung kann nicht feststellen, ob eine Aussage zutrifft.
 
-### 4.6. Stacks außer Android (Backend, Web)
+### 4.6. Stacks außer Android (iOS, Backend, Web) und mehrere Plattformen in einem Repository
 
-Android ist der Stack, für den dieses Toolkit entwickelt wurde, und der einzige mit einem Geräte-Runner. Backend- und Web-Repositorys erhalten die Teile, die nicht von einem Gerät abhängen:
+Android ist der Stack, für den dieses Toolkit entwickelt wurde, und der einzige mit einem Geräte-Runner. iOS-, Backend- und Web-Code erhält die Teile, die nicht von einem Android-Gerät abhängen:
 
-| Teil | Android | Backend / Web |
+| Teil | Android | iOS / Backend / Web |
 |---|---|---|
 | Stets aktive Regel, Guard (Commits, Secrets, Agentenkonfiguration, globale Änderungen) | ✅ | ✅ |
 | `plan-feature`, `plan-slicing`, `test-hunter`, `guard-blast`, `ship-mr`, `context-init` | ✅ | ✅ (Beispiele sind Android-geprägt) |
 | `flow-task`, `flow-bug` | ✅ auf dem Gerät | ✅ mit `tasks.e2e` anstelle der Geräteschritte |
 | `code-domain` | ✅ Kotlin-Referenzen | Workflow anwendbar; sprachspezifische Referenzen sind noch nicht geschrieben |
 | `test-author`, `suite-runner.py`, `device.py` (Maestro, adb) | ✅ | ❌ nicht verwendet |
-| iOS | — | ❌ noch nicht unterstützt (kein Simulator-Runner) |
+| iOS-Simulator-Runner (ein Gegenstück zu `suite-runner.py`) | — | ❌ nicht geschrieben; iOS wird mit `tasks.e2e` nachgewiesen (zum Beispiel XCUITest über `xcodebuild test`) |
 
-Die Einrichtung erfolgt in `.agentic/project.json` (`install.sh --stack backend|web` schreibt die erste Zeile):
+Die Einrichtung erfolgt in `.agentic/project.json` (`install.sh --stack ios|backend|web|other` schreibt die erste Zeile):
 
 ```json
 {
@@ -364,14 +367,56 @@ Die Einrichtung erfolgt in `.agentic/project.json` (`install.sh --stack backend|
 }
 ```
 
-- **`stack`** teilt `flow-task` / `flow-bug` mit, welche Werkzeuge zum Einsatz kommen. Leer bedeutet `android`.
+- **`stack`** teilt `flow-task` / `flow-bug` mit, welche Werkzeuge zum Einsatz kommen: `android` nutzt den Geräte-Runner, jeder andere Wert (`ios`, `backend`, `web`, `other`) nutzt `tasks.*`. Leer bedeutet `android`.
 - **`tasks.*`** werden über ein einziges Skript ausgeführt, unabhängig vom Build-Tool (npm, pytest, go, mvn, gradle ...):
   ```bash
-  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [--target <name>] [-- <extra args>]
   ```
   Die vollständige Ausgabe landet in `.agentic/runs/<task>-<time>.log`; der Agent sieht `PASS` / `FAIL` und bei einem Fehler die letzten 40 Zeilen. Eine leer gelassene Task wird als nicht konfiguriert gemeldet (Exit-Code 2) und niemals geraten.
 - **Der konfigurierte Befehl durchläuft zuerst den Guard.** Würde der Guard ihn verweigern oder nachfragen (ein Commit, ein Push, eine Secret-Datei), führt `run-task.py` ihn nicht aus (Exit-Code 3).
 - **`domain_rules`** sorgt dafür, dass der Domain-Purity-Guard in jeder Sprache funktioniert: Ein Schreibvorgang in `path`, der ein aufgelistetes Modul importiert, wird abgelehnt. Ein Name passt auf ein vollständiges Modul oder auf ein Präfix vor `.` oder `/` (`express` passt nicht auf `express-validator`; `org.springframework` passt auf `org.springframework.web`).
+#### Mehrere Plattformen in einem Repository (`targets`)
+
+Ein einzelner `stack` auf oberster Ebene passt zu einem Repository mit einer Plattform. Enthält das Repository mehr (eine Android-App, eine iOS-App, einen Web-Client, einen Server), wird jede unter `targets` aufgeführt. Der Stack richtet sich dann nach dem Ordner, in dem eine Datei liegt: Für einen Web- oder Go-Fehler wird kein Maestro-Nachweis mehr verlangt, und eine Android-Änderung wird weiterhin auf dem Gerät geprüft:
+
+```json
+{
+  "stack": "android",
+  "app_pkg": "com.acme.tracker",
+  "apk_glob": "android/app/build/outputs/apk/dev/debug/*.apk",
+  "targets": [
+    { "name": "android", "path": "android", "stack": "android",
+      "tasks": { "build": "./gradlew :app:assembleDevDebug", "unit_test": "./gradlew :app:testDevDebugUnitTest", "lint": "./gradlew detekt" } },
+    { "name": "ios", "path": "ios", "stack": "ios",
+      "tasks": { "build": "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "unit_test": "xcodebuild test -scheme App -only-testing:AppTests -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "e2e": "xcodebuild test -scheme App -only-testing:AppUITests -destination 'platform=iOS Simulator,name=iPhone 16'" } },
+    { "name": "web", "path": "web", "stack": "web",
+      "tasks": { "build": "npm run build", "unit_test": "npm test --silent", "lint": "npm run lint", "e2e": "npx playwright test" } },
+    { "name": "api", "path": "server", "stack": "backend",
+      "tasks": { "build": "go build ./...", "unit_test": "go test ./...", "lint": "golangci-lint run" } }
+  ],
+  "domain_rules": [
+    { "path": "web/src/domain/", "forbid_imports": ["react", "next"] },
+    { "path": "server/internal/domain", "forbid_imports": ["github.com/gin-gonic/gin", "database/sql"] },
+    { "path": "ios/App/Domain/", "forbid_imports": ["UIKit", "SwiftUI"] }
+  ]
+}
+```
+
+```bash
+python3 skills/test-runner/scripts/run-task.py targets                    # jedes Target, sein Stack und die geänderten Dateien, die ihm gehören
+python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # welchem Target eine Datei gehört
+python3 skills/test-runner/scripts/run-task.py unit_test --target web     # führt den Befehl dieses Targets in web/ aus
+```
+
+- **Ein Target** braucht einen `name` (Buchstaben, Ziffern, `_`, `.`, `-`) und einen `path` innerhalb des Projekts; `stack` übernimmt standardmäßig den Wert der obersten Ebene, und `tasks` hat dieselben vier Schlüssel. Der tiefste passende Ordner besitzt eine Datei, sodass ein Target auf `"."` alles Übrige auffangen kann. Ein unbrauchbarer Eintrag wird übersprungen und von `run-task.py targets` gemeldet.
+- **Der Befehl eines Targets läuft im Ordner des Targets**, und sein Log ist `.agentic/runs/<target>-<task>-<time>.log`. `--target` greift nie auf die `tasks` der obersten Ebene oder auf ein anderes Target zurück: Eine leere Aufgabe wird als nicht konfiguriert gemeldet.
+- **Ohne `--target`** werden wie bisher die `tasks` der obersten Ebene verwendet; dort kann also ein Befehl für das ganze Repository stehen. Ist diese Aufgabe leer und gibt es Targets, listet das Skript die Target-Namen auf, statt etwas auszuführen.
+- **`flow-task` / `flow-bug`** beginnen mit `run-task.py targets`, halten die Targets fest, die ein Ticket berührt, und wenden auf jedes den Android- oder den allgemeinen Zweig an. Nach einer Datei, die keinem Target gehört, wird an Gate 1 gefragt.
+- **Was auf oberster Ebene bleibt:** `app_pkg`, `splash_activity` und `apk_glob` (der Geräte-Runner steuert eine Android-App pro Repository; `apk_glob` und `.maestro/` sind relativ zum Wurzelverzeichnis des Repositorys), `secret_paths` sowie `domain_rules`, die schon bisher pro Ordner galten.
+- **Nicht abgedeckt.** Es gibt keinen Simulator-Runner für iOS und keinen Browser-Runner für Web: Diese werden mit dem `tasks.e2e` des Projekts nachgewiesen. Die Wahl der Werkzeuge pro Target legt der Skill-Text fest; sie ist also so verlässlich wie der Agent, der ihm folgt, und `run-task.py` selbst lehnt nur ein nicht konfiguriertes Target oder eine nicht konfigurierte Aufgabe ab. Es wird eine Android-App pro Repository angenommen. Plattformübergreifende Frameworks (Flutter, React Native, KMP) wurden nicht ausprobiert: `other` mit deren eigenen Befehlen verwenden.
+
 - **Grenzen.** Die Import-Erkennung ist ein Zeilenmuster (`import`, `from`, `using`, `use`, `#include`, `require(`, ein bloßer Pfad in Anführungszeichen wie in einem Go-Importblock); eine Zeile, die nur einen Modulnamen in Anführungszeichen enthält, kann fälschlich markiert werden, und dynamische Importe werden nicht erkannt. Dateien wie `application.yml` oder `appsettings.json` werden nicht als Secrets behandelt, da sie in der Regel gewöhnliche Einstellungen enthalten; tragen Sie Ihre eigenen in `secret_paths` ein.
 
 ### 4.7. Andere Agenten (Cursor, Codex, ChatGPT) und ganz ohne Agent

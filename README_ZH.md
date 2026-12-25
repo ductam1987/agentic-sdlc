@@ -3,7 +3,7 @@
 > 🌐 **语言:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | **简体中文** | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **架构与案例研究:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
-> **一套面向全栈团队、生产级、与编程语言无关的工程化框架(harness)——目前支持 Android、后端和 Web,iOS 已在规划中。** Android 拥有最完善的工具链(真机/模拟器上的 Maestro 运行器);其他技术栈通过 `.agentic/project.json` 接入(§4.6)。  
+> **一套面向全栈团队、生产级、与编程语言无关的工程化框架(harness)——支持 Android、iOS、后端和 Web,可以各自独立,也可以共存于同一个仓库。** Android 拥有最完善的工具链(真机/模拟器上的 Maestro 运行器);其他技术栈通过 `.agentic/project.json` 中各自的命令接入,包含多个平台的仓库把每个平台列为一个 target(§4.6)。  
 > 由 **11 个专用 SDLC Agent 技能**、**1 条始终生效的核心规则(`rules/code-hygiene.md`)** 和 **1 个零 Token 开销的 PreToolUse 钩子(`hooks/hooks.json`)** 驱动——旨在把 AI 编码助手从难以预测的代码生成器,转变为纪律严明、不引入回归问题的移动端工程伙伴。
 
 ---
@@ -82,7 +82,7 @@ flowchart TD
 - **`[domain-purity-guard]`:** 拒绝任何在 `/domain/` 内引入 `import android.*` 或 `import androidx.*` 的文件写入/编辑。对于其他语言,请在 `.agentic/project.json` 的 `domain_rules` 下列出目录和禁止引入的模块(§4.6)。
 - **`[maestro-static-gate]`:** 拒绝违反 `ac-NN-<slug>.yaml` 命名规范、使用硬编码坐标点击(`point: x, y`)或缺少断言的 `.maestro/**/*.yaml` 写入/编辑。
 - **`[command-safety-guard]`:** 拒绝直接调用 `maestro test` CLI(强制使用 `suite-runner.py` 以防止上下文污染),并对破坏性的 Git/ADB 命令(`git reset --hard`、`git push --force`、`adb uninstall`)强制要求用户明确确认(`force_ask`)。
-- **`[git-ownership-guard]`:** 只有你本人能创建提交。拒绝 `git commit` 以及其他会产生提交的命令(不带 `--no-commit` 的 `merge`、`cherry-pick`、`revert`、`am`),并在 `git rebase` / `git pull` 前征求确认。技能最终会给出一份报告、一条不含任何 AI 署名的建议提交信息,以及供你自行执行的命令。使用 `--register-hooks` 时,Claude Code 自身的提交/PR 署名也会被关闭(`settings.json` 中的 `attribution`)。
+- **`[git-ownership-guard]`:** 只有你本人能创建提交。拒绝 `git commit` 以及其他会产生提交的命令(不带 `--no-commit` 的 `merge`、`cherry-pick`、`revert`、`am`),并在 `git rebase` / `git pull` 前征求确认。技能最终会给出一份报告、一条不含任何 AI 署名的建议提交信息,以及供你自行执行的命令。使用 `--register-hooks` 时,Claude Code 自身的提交/PR 署名也会被关闭(`settings.json` 中的 `attribution`)。 **可选:** 在 `.agentic/project.json` 中设置 `"commit_policy": "agent"`(§4.4)后,普通的 `git commit` 会被放行;`--amend`、`merge`、`cherry-pick`、`revert`、`am` 和 `git push` 会先询问你。
 - **`[multi-device-guard]`:** 当有 $\ge 2$ 个模拟器/设备处于活动状态且未设置 `ANDROID_SERIAL` 时,拒绝未隔离的 `./gradlew ... install...` 执行,防止并行 Agent 之间发生交叉部署冲突。
 - **`[secrets-guard]`:** 拒绝读取/编辑 `keystore.properties`、`secrets.properties`、`local.properties`、`google-services.json`、`*.jks`、`*.keystore`、`.env*`,以及其他技术栈常见的凭据文件(`.npmrc`、`.netrc`、`.pypirc`、`*.tfvars`、`*.tfstate`、`kubeconfig`、SSH 私钥、`GoogleService-Info.plist`、`*.p8`、`*.mobileprovision`),并在任何提及这些文件的 Shell 命令执行前征求确认。`.agentic/project.json` 中的 `secret_paths` 可添加项目特有的文件名。
 - **`[agent-config-guard]`:** 在 Agent 编辑控制其自身行为的文件之前征求确认:`settings.json` / `settings.local.json`、`hooks.json`、MCP 列表(`.mcp.json`、`.claude.json`、`.cursor/mcp.json`),以及 `.claude/`、`.agents/`、`.gemini/`、`.cursor/`、`.codex/` 下已安装的规则、钩子和技能脚本,以及 git 钩子(写入或删除 `.git/hooks/*`、修改 `core.hooksPath`)。如果没有它,Agent 只需一次文件写入就能关闭守卫。
@@ -105,7 +105,7 @@ flowchart TD
 | **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` 或 CLI | 测试(执行) | 大规模测试运行器,支持 ANSI 终端实时输出、失败快照以及零 Token 消耗的预设模式。 |
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | 流程(编排) | 完整的 Bug 生命周期编排器(理解 $\to$ 修复 $\to$ 证明 $\to$ 报告),包含 3 个人工评审关卡。 |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | 流程(编排) | 独立的 Sprint 任务编排器(理解 $\to$ 构建 $\to$ 证明 $\to$ 报告),无需预先定义契约。 |
-| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | 交付(Ship) | 对照测试证据和已验证的结论审查 git diff;起草约定式提交信息和 MR 描述(从不提交)。 |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | 交付(Ship) | 对照测试证据和已验证的结论审查 git diff;起草约定式提交信息和 MR 描述(仅当 `commit_policy` 为 `agent` 时才提交,§4.4)。 |
 | **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | 接入(上下文) | 基于真实代码编写项目指令文件以及一个由六个文件组成、有大小预算的记忆库;只涉及项目文件,并检查是否包含机密信息。 |
 
 ---
@@ -246,8 +246,9 @@ chmod +x install.sh
 # 或者仅为 Antigravity(.agents/)安装
 ./install.sh --project /path/to/your-android-app --target agy
 
-# 后端或 Web 仓库:记录技术栈,使 flow 技能使用 run-task.py 而不是设备运行器(§4.6)
-./install.sh --project /path/to/your-service --target claude --stack backend
+# iOS、后端或 Web 仓库:记录技术栈,使 flow 技能使用 run-task.py 而不是设备运行器(§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend   # ios | web | other
+# 一个仓库包含多个平台:在仓库根目录安装一次,然后在 "targets" 中列出它们(§4.6)
 
 # 或者仅为 Claude Code(.claude/)安装
 ./install.sh --project /path/to/your-android-app --target claude
@@ -303,10 +304,12 @@ Cursor 不读取任何全局规则文件:请把 `~/.cursor/rules/code-hygiene.md
 | `apk_glob` | `--install` 选取与之匹配的最新 APK,路径相对于项目根目录 | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
 | `tasks.build`(或 `tasks.assemble`)/ `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | 技能用来替代 `./gradlew assembleDebug` / `testDebugUnitTest` / linter 的命令;`tasks.e2e` 仅用于非 Android 技术栈 | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | 守卫,在其内置列表之外额外使用。`name/` = 路径中任意位置的该文件夹;其他写法都是针对文件名的 glob | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+| `commit_policy` | 守卫、常驻规则和 flow 技能。`user`(默认,为空时也是):agent 从不暂存或提交。`agent`:在你批准某个 gate 之后,agent 按文件名暂存已报告的文件并运行普通的 `git commit`;push、amend、merge、cherry-pick 和 revert 仍需你同意 | `"agent"` |
 
 - 如果没有设置 `apk_glob`,当存在多个变体的 debug APK 时 `--install` 会停止,因为最新的那个可能指向生产环境。
 - Agent 编辑此文件前,守卫会征求确认。通过 Shell 进行的编辑无法被检测到。
-- `stack`、`tasks.build`、`tasks.e2e` 和 `domain_rules` 在 §4.6 中说明。`tasks.assemble` 仍会被当作构建命令读取。
+- **`commit_policy`** 需要主动开启(`install.sh --commit-policy agent` 会写入新的配置)。设为 `agent` 后,请在修改后重新运行 `install.sh ... --register-hooks`:设置脚本会把 `Bash(git commit *)` 从 Claude Code 的拒绝列表中去掉。`--global` 安装始终保留这条拒绝规则,需要手动移除。Agent 只在你批准的 gate 之后提交,从不 push,也不添加 AI 署名。在 Cursor 和 Codex 上没有任何机制强制执行这一点,那里它只是规则文本。
+- `stack`、`tasks.build`、`tasks.e2e`、`domain_rules` 和 `targets` 在 §4.6 中说明。`tasks.assemble` 仍会被当作构建命令读取。
 - 复制安装的技能使用安装后的路径(`.claude/skills/...`)引用其脚本。使用 `--symlink` 时,文档保留仓库路径 `skills/...`。
 
 ### 4.5. 项目上下文:指令文件与记忆库(`/context-init`)
@@ -333,20 +336,20 @@ Agent 开始每个会话时对项目都毫无记忆。`/context-init` 把这些�
 - **备份不会被提交。** `context.py backup` 会把旧文件移动到 `<git-dir>/agentic-backup/<timestamp>/`。
 - **局限。** 机密扫描基于模式匹配的启发式方法,并非严格证明。这些文件由 Agent 根据它读取的代码编写,因此请审阅一次;检查无法判断某条陈述是否属实。
 
-### 4.6. Android 以外的技术栈(后端、Web)
+### 4.6. Android 以外的技术栈(iOS、后端、Web)以及一个仓库包含多个平台
 
-Android 是本工具集最初面向的技术栈,也是唯一拥有设备运行器的技术栈。后端和 Web 仓库可以使用所有不依赖设备的部分:
+Android 是本工具集最初面向的技术栈,也是唯一拥有设备运行器的技术栈。iOS、后端和 Web 代码可以使用所有不依赖 Android 设备的部分:
 
-| 组成部分 | Android | 后端 / Web |
+| 组成部分 | Android | iOS / 后端 / Web |
 |---|---|---|
 | 始终生效的规则、守卫(提交、机密、Agent 配置、全局变更) | ✅ | ✅ |
 | `plan-feature`、`plan-slicing`、`test-hunter`、`guard-blast`、`ship-mr`、`context-init` | ✅ | ✅(示例偏向 Android) |
 | `flow-task`、`flow-bug` | ✅ 在设备上 | ✅ 用 `tasks.e2e` 替代设备步骤 |
 | `code-domain` | ✅ Kotlin 参考资料 | 工作流适用;其他语言的参考资料尚未编写 |
 | `test-author`、`suite-runner.py`、`device.py`(Maestro、adb) | ✅ | ❌ 不使用 |
-| iOS | — | ❌ 暂不支持(没有模拟器运行器) |
+| iOS 模拟器运行器(相当于 `suite-runner.py`) | — | ❌ 尚未编写;iOS 通过 `tasks.e2e` 验证(例如经由 `xcodebuild test` 运行 XCUITest) |
 
-在 `.agentic/project.json` 中进行配置(`install.sh --stack backend|web` 会写入第一行):
+在 `.agentic/project.json` 中进行配置(`install.sh --stack ios|backend|web|other` 会写入第一行):
 
 ```json
 {
@@ -364,14 +367,56 @@ Android 是本工具集最初面向的技术栈,也是唯一拥有设备运行�
 }
 ```
 
-- **`stack`** 告诉 `flow-task` / `flow-bug` 适用哪些工具。为空时表示 `android`。
+- **`stack`** 告诉 `flow-task` / `flow-bug` 适用哪些工具:`android` 使用设备运行器,其他任何值(`ios`、`backend`、`web`、`other`)使用 `tasks.*`。为空时表示 `android`。
 - **`tasks.*`** 无论使用哪种构建工具(npm、pytest、go、mvn、gradle ...),都通过同一个脚本运行:
   ```bash
-  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [--target <name>] [-- <extra args>]
   ```
   完整输出写入 `.agentic/runs/<task>-<time>.log`;Agent 只看到 `PASS` / `FAIL`,失败时还会看到最后 40 行。留空的任务会被报告为未配置(退出码 2),绝不会被猜测。
 - **配置的命令会先经过守卫。** 如果守卫会拒绝它或要求确认(提交、推送、机密文件),`run-task.py` 就不会运行它(退出码 3)。
 - **`domain_rules`** 让领域纯净性守卫适用于任何语言:向 `path` 中写入并引入了列出模块的操作会被拒绝。名称匹配的是完整的模块名,或以 `.` 或 `/` 分隔的前缀(`express` 不匹配 `express-validator`;`org.springframework` 匹配 `org.springframework.web`)。
+#### 一个仓库包含多个平台(`targets`)
+
+顶层的单个 `stack` 只适合只有一个平台的仓库。当仓库包含更多平台(Android 应用、iOS 应用、Web 客户端、服务端)时,请在 `targets` 中逐一列出。此时技术栈由文件所在的目录决定,因此 Web 或 Go 的缺陷不会再被要求用 Maestro 证明,而 Android 的改动仍然会在设备上验证:
+
+```json
+{
+  "stack": "android",
+  "app_pkg": "com.acme.tracker",
+  "apk_glob": "android/app/build/outputs/apk/dev/debug/*.apk",
+  "targets": [
+    { "name": "android", "path": "android", "stack": "android",
+      "tasks": { "build": "./gradlew :app:assembleDevDebug", "unit_test": "./gradlew :app:testDevDebugUnitTest", "lint": "./gradlew detekt" } },
+    { "name": "ios", "path": "ios", "stack": "ios",
+      "tasks": { "build": "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "unit_test": "xcodebuild test -scheme App -only-testing:AppTests -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "e2e": "xcodebuild test -scheme App -only-testing:AppUITests -destination 'platform=iOS Simulator,name=iPhone 16'" } },
+    { "name": "web", "path": "web", "stack": "web",
+      "tasks": { "build": "npm run build", "unit_test": "npm test --silent", "lint": "npm run lint", "e2e": "npx playwright test" } },
+    { "name": "api", "path": "server", "stack": "backend",
+      "tasks": { "build": "go build ./...", "unit_test": "go test ./...", "lint": "golangci-lint run" } }
+  ],
+  "domain_rules": [
+    { "path": "web/src/domain/", "forbid_imports": ["react", "next"] },
+    { "path": "server/internal/domain", "forbid_imports": ["github.com/gin-gonic/gin", "database/sql"] },
+    { "path": "ios/App/Domain/", "forbid_imports": ["UIKit", "SwiftUI"] }
+  ]
+}
+```
+
+```bash
+python3 skills/test-runner/scripts/run-task.py targets                    # 每个 target、它的技术栈以及属于它的已改动文件
+python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # 某个文件属于哪个 target
+python3 skills/test-runner/scripts/run-task.py unit_test --target web     # 在 web/ 目录内运行该 target 的命令
+```
+
+- **一个 target** 需要 `name`(字母、数字、`_`、`.`、`-`)和位于项目内的 `path`;`stack` 默认取顶层的值,`tasks` 使用同样的四个键。匹配到的最深目录拥有该文件,因此位于 `"."` 的 target 可以接收其余所有文件。无法使用的条目会被跳过,并由 `run-task.py targets` 报告。
+- **target 的命令在该 target 的目录中运行**,日志为 `.agentic/runs/<target>-<task>-<time>.log`。`--target` 绝不会回退到顶层的 `tasks` 或其他 target:为空的任务会被报告为未配置。
+- **不带 `--target`** 时与以前一样使用顶层的 `tasks`,因此那里可以放针对整个仓库的命令。如果该任务为空而又存在 targets,脚本会列出 target 名称,而不会运行任何命令。
+- **`flow-task` / `flow-bug`** 以 `run-task.py targets` 开始,记录工单涉及的 target,并对每个 target 分别应用 Android 分支或通用分支。不属于任何 target 的文件会在 Gate 1 提出询问。
+- **仍保留在顶层的内容:** `app_pkg`、`splash_activity` 和 `apk_glob`(设备运行器每个仓库驱动一个 Android 应用;`apk_glob` 和 `.maestro/` 相对于仓库根目录)、`secret_paths`,以及本来就按目录生效的 `domain_rules`。
+- **未覆盖的部分。** iOS 没有模拟器运行器,Web 没有浏览器运行器:它们通过项目自己的 `tasks.e2e` 验证。按 target 选择工具是由技能文本规定的,因此其可靠程度取决于 agent 是否遵循;`run-task.py` 本身只会拒绝未配置的 target 或任务。假定每个仓库只有一个 Android 应用。跨平台框架(Flutter、React Native、KMP)尚未试过:请使用 `other` 并配置它们自己的命令。
+
 - **局限。** 导入检测基于行模式(`import`、`from`、`using`、`use`、`#include`、`require(`,以及像 Go import 块中那样单独出现的带引号路径);只包含一个带引号模块名的行可能被误判,动态导入则无法被识别。`application.yml` 或 `appsettings.json` 之类的文件不会被视为机密,因为它们通常只存放普通配置;请把你自己的机密文件加入 `secret_paths`。
 
 ### 4.7. 其他 Agent(Cursor、Codex、ChatGPT)以及完全不用 Agent

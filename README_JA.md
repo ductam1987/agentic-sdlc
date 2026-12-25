@@ -3,7 +3,7 @@
 > 🌐 **言語:** [English](./README.md) | [Tiếng Việt](./README_VI.md) | [简体中文](./README_ZH.md) | **日本語** | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **アーキテクチャとケーススタディ:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
-> **フルスタックチーム向けの、本番運用レベルかつ言語に依存しないエンジニアリングハーネスです。現在は Android・バックエンド・Web に対応し、iOS は対応予定です。** Android には最も充実したツール群（オンデバイスの Maestro ランナー）が用意されており、その他のスタックは `.agentic/project.json` を通じて組み込みます（§4.6）。  
+> **フルスタックチーム向けの、本番運用レベルかつ言語に依存しないエンジニアリングハーネスです。Android・iOS・バックエンド・Web に、単独でも 1 つのリポジトリに同居する形でも対応します。** Android には最も充実したツール群（オンデバイスの Maestro ランナー）が用意されており、その他のスタックは `.agentic/project.json` に書いた独自のコマンドを通じて組み込みます。複数のプラットフォームを含むリポジトリでは、それぞれを target として列挙します（§4.6）。  
 > **11 個の専門 SDLC エージェントスキル**、**1 つの常時有効なコアルール（`rules/code-hygiene.md`）**、**1 つのゼロトークン PreToolUse フック（`hooks/hooks.json`）** によって構成され、AI コーディングアシスタントを予測不能なコード生成器から、規律があり回帰を起こさないモバイルエンジニアリングのパートナーへと変えるために作られています。
 
 ---
@@ -82,7 +82,7 @@ LLM はコンテキストが大きくなると指示を忘れることがあり�
 - **`[domain-purity-guard]`:** `/domain/` 内で `import android.*` または `import androidx.*` を持ち込むファイルの書き込み・編集を拒否します。他の言語の場合は、`.agentic/project.json` の `domain_rules` にフォルダと禁止モジュールを列挙します（§4.6）。
 - **`[maestro-static-gate]`:** `ac-NN-<slug>.yaml` の命名規則に違反する、座標のハードコードによるタップ（`point: x, y`）を使う、またはアサーションを省略する `.maestro/**/*.yaml` の書き込み・編集を拒否します。
 - **`[command-safety-guard]`:** `maestro test` CLI の直接実行を拒否し（コンテキストの浪費を防ぐため `suite-runner.py` の使用を強制）、破壊的な Git/ADB コマンド（`git reset --hard`、`git push --force`、`adb uninstall`）ではユーザーの明示的な確認（`force_ask`）を求めます。
-- **`[git-ownership-guard]`:** コミットを作成するのはあなただけです。`git commit` やその他のコミットを作成するコマンド（`--no-commit` なしの `merge`、`cherry-pick`、`revert`、`am`）を拒否し、`git rebase` / `git pull` の前に確認を求めます。スキルは最後に、レポート、AI の帰属表示を含まないコミットメッセージの提案、そしてあなたが実行するコマンドを提示して終わります。`--register-hooks` を指定すると、Claude Code 自身のコミット/PR の帰属表示も無効になります（`settings.json` の `attribution`）。
+- **`[git-ownership-guard]`:** コミットを作成するのはあなただけです。`git commit` やその他のコミットを作成するコマンド（`--no-commit` なしの `merge`、`cherry-pick`、`revert`、`am`）を拒否し、`git rebase` / `git pull` の前に確認を求めます。スキルは最後に、レポート、AI の帰属表示を含まないコミットメッセージの提案、そしてあなたが実行するコマンドを提示して終わります。`--register-hooks` を指定すると、Claude Code 自身のコミット/PR の帰属表示も無効になります（`settings.json` の `attribution`）。 **オプトイン:** `.agentic/project.json` で `"commit_policy": "agent"` を設定すると（§4.4）、通常の `git commit` は通過します。`--amend`、`merge`、`cherry-pick`、`revert`、`am`、`git push` は先にあなたに確認します。
 - **`[multi-device-guard]`:** `ANDROID_SERIAL` を指定せずに $\ge 2$ 台のエミュレータ/デバイスが稼働している状態での、分離されていない `./gradlew ... install...` の実行を拒否し、並列エージェント間でのデプロイの衝突を防ぎます。
 - **`[secrets-guard]`:** `keystore.properties`、`secrets.properties`、`local.properties`、`google-services.json`、`*.jks`、`*.keystore`、`.env*` に加え、他のスタックで一般的な認証情報（`.npmrc`、`.netrc`、`.pypirc`、`*.tfvars`、`*.tfstate`、`kubeconfig`、SSH 秘密鍵、`GoogleService-Info.plist`、`*.p8`、`*.mobileprovision`）の読み取り・編集を拒否し、これらに言及するシェルコマンドの前には確認を求めます。`.agentic/project.json` の `secret_paths` でプロジェクト固有の名前を追加できます。
 - **`[agent-config-guard]`:** エージェントが自身を制御するものを編集する前に確認を求めます。対象は `settings.json` / `settings.local.json`、`hooks.json`、MCP リスト（`.mcp.json`、`.claude.json`、`.cursor/mcp.json`）、`.claude/`、`.agents/`、`.gemini/`、`.cursor/`、`.codex/` 配下にインストールされたルール、フック、スキルのスクリプト、そして git フック（`.git/hooks/*` の書き込みや削除、`core.hooksPath` の変更）です。これがなければ、エージェントはファイルを 1 つ書き込むだけでガードを無効化できてしまいます。
@@ -105,7 +105,7 @@ LLM はコンテキストが大きくなると指示を忘れることがあり�
 | **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` または CLI | テスト（実行） | ライブ ANSI ターミナルストリーミング、失敗時のスナップショット、トークン消費ゼロのプリセットを備えた大量テストランナー。 |
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | フロー（オーケストレーション） | 3 つの人間によるレビューゲートを備えた、バグのライフサイクル全体（理解 $\to$ 修正 $\to$ 証明 $\to$ 報告）のオーケストレーター。 |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | フロー（オーケストレーション） | 事前の Contract を必要としない、単独のスプリントタスク（理解 $\to$ 構築 $\to$ 証明 $\to$ 報告）のオーケストレーター。 |
-| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | リリース（デリバリー） | git の差分をテストの証跡と検証済みの主張に照らして監査し、Conventional Commits 形式のコミットメッセージと MR 本文を下書きする（コミットは一切しない）。 |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | リリース（デリバリー） | git の差分をテストの証跡と検証済みの主張に照らして監査し、Conventional Commits 形式のコミットメッセージと MR 本文を下書きする（コミットするのは `commit_policy` が `agent` の場合のみ、§4.4）。 |
 | **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | オンボーディング（コンテキスト） | 実際のコードから、プロジェクトの指示ファイルと、サイズ上限付きの 6 ファイル構成のメモリバンクを作成する。対象はプロジェクトファイルのみで、秘密情報のチェックも行う。 |
 
 ---
@@ -246,8 +246,9 @@ chmod +x install.sh
 # または Antigravity（.agents/）のみにインストール
 ./install.sh --project /path/to/your-android-app --target agy
 
-# バックエンドまたは Web のリポジトリ: スタックを記録し、フロー系スキルがデバイスランナーの代わりに run-task.py を使うようにする（§4.6）
-./install.sh --project /path/to/your-service --target claude --stack backend
+# iOS、バックエンドまたは Web のリポジトリ: スタックを記録し、フロー系スキルがデバイスランナーの代わりに run-task.py を使うようにする（§4.6）
+./install.sh --project /path/to/your-service --target claude --stack backend   # ios | web | other
+# 1 つのリポジトリに複数のプラットフォーム: リポジトリのルートに一度インストールし、"targets" に列挙する（§4.6）
 
 # または Claude Code（.claude/）のみにインストール
 ./install.sh --project /path/to/your-android-app --target claude
@@ -303,10 +304,12 @@ Cursor はグローバルなルールファイルを読み込みません。`~/.
 | `apk_glob` | `--install` は、プロジェクトルートからの相対パスでこれに一致する最新の APK を選択する | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
 | `tasks.build`（または `tasks.assemble`）/ `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | スキルが `./gradlew assembleDebug` / `testDebugUnitTest` / リンターの代わりに実行するコマンド。`tasks.e2e` は Android 以外のスタックでのみ使用 | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | ガードが組み込みリストに加えて使用。`name/` はパス内の任意の位置にあるそのフォルダ、それ以外はファイル名に対する glob | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+| `commit_policy` | ガード、常時有効のルール、フロー系スキルが使用。`user`（既定。空の場合も同じ）: エージェントはステージもコミットもしません。`agent`: あなたがゲートを承認した後、エージェントが報告済みのファイルを名前指定でステージし、通常の `git commit` を実行します。push、amend、merge、cherry-pick、revert には引き続きあなたの承認が必要です | `"agent"` |
 
 - `apk_glob` がない場合、複数のバリアントのデバッグ APK が存在すると `--install` は停止します。最新のものが本番環境を向いている可能性があるためです。
 - エージェントがこのファイルを編集する前に、ガードが確認を求めます。シェルによる編集は検出されません。
-- `stack`、`tasks.build`、`tasks.e2e`、`domain_rules` については §4.6 で説明します。`tasks.assemble` も引き続きビルドコマンドとして読み込まれます。
+- **`commit_policy`** はオプトインです（`install.sh --commit-policy agent` が新しい設定ファイルに書き込みます）。`agent` にした場合は、変更後に `install.sh ... --register-hooks` を再実行してください。設定スクリプトが Claude Code の拒否リストから `Bash(git commit *)` を外します。`--global` インストールではこの拒否ルールが常に残るため、手動で削除してください。エージェントがコミットするのはあなたが承認したゲートの後だけで、push はせず、AI の帰属表示も付けません。Cursor と Codex ではこれを強制する仕組みがなく、ルールの文面にとどまります。
+- `stack`、`tasks.build`、`tasks.e2e`、`domain_rules`、`targets` については §4.6 で説明します。`tasks.assemble` も引き続きビルドコマンドとして読み込まれます。
 - コピーされたスキルは、スクリプトをインストール先のパス（`.claude/skills/...`）で参照します。`--symlink` の場合、ドキュメントはリポジトリのパス `skills/...` のままです。
 
 ### 4.5. プロジェクトのコンテキスト: 指示ファイルとメモリバンク（`/context-init`）
@@ -333,20 +336,20 @@ Cursor はグローバルなルールファイルを読み込みません。`~/.
 - **バックアップはコミットできない。** `context.py backup` は古いファイルを `<git-dir>/agentic-backup/<timestamp>/` に移動します。
 - **制限事項。** 秘密情報のスキャンはパターンによるヒューリスティックであり、証明ではありません。ファイルの作成は、エージェントが読んだコードに基づいて行うため、一度レビューしてください。チェックでは記述内容が正しいかどうかは判断できません。
 
-### 4.6. Android 以外のスタック（バックエンド、Web）
+### 4.6. Android 以外のスタック（iOS、バックエンド、Web）と、1 つのリポジトリに複数のプラットフォーム
 
-Android はこのツールキットが作られた対象のスタックであり、デバイスランナーを持つ唯一のスタックです。バックエンドと Web のリポジトリには、デバイスに依存しない部分が提供されます。
+Android はこのツールキットが作られた対象のスタックであり、デバイスランナーを持つ唯一のスタックです。iOS、バックエンド、Web のコードには、Android デバイスに依存しない部分が提供されます。
 
-| 機能 | Android | バックエンド / Web |
+| 機能 | Android | iOS / バックエンド / Web |
 |---|---|---|
 | 常時有効なルール、ガード（コミット、秘密情報、エージェント設定、グローバルな変更） | ✅ | ✅ |
 | `plan-feature`、`plan-slicing`、`test-hunter`、`guard-blast`、`ship-mr`、`context-init` | ✅ | ✅（例は Android 寄り） |
 | `flow-task`、`flow-bug` | ✅ デバイス上で | ✅ デバイスのステップの代わりに `tasks.e2e` を使用 |
 | `code-domain` | ✅ Kotlin のリファレンス | ワークフローは適用可能。各言語のリファレンスは未作成 |
 | `test-author`、`suite-runner.py`、`device.py`（Maestro、adb） | ✅ | ❌ 使用しない |
-| iOS | — | ❌ 未対応（シミュレータ用ランナーなし） |
+| iOS シミュレータ用ランナー（`suite-runner.py` に相当するもの） | — | ❌ 未実装。iOS は `tasks.e2e` で検証します（例: `xcodebuild test` 経由の XCUITest） |
 
-`.agentic/project.json` で設定します（`install.sh --stack backend|web` が最初の行を書き込みます）。
+`.agentic/project.json` で設定します（`install.sh --stack ios|backend|web|other` が最初の行を書き込みます）。
 
 ```json
 {
@@ -364,14 +367,56 @@ Android はこのツールキットが作られた対象のスタックであり
 }
 ```
 
-- **`stack`** は、`flow-task` / `flow-bug` にどのツールが適用されるかを伝えます。空の場合は `android` を意味します。
+- **`stack`** は、`flow-task` / `flow-bug` にどのツールが適用されるかを伝えます。`android` はデバイスランナーを使い、それ以外の値（`ios`、`backend`、`web`、`other`）はすべて `tasks.*` を使います。空の場合は `android` を意味します。
 - **`tasks.*`** は、ビルドツールが何であっても（npm、pytest、go、mvn、gradle など）1 つのスクリプトを通じて実行されます。
   ```bash
-  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <extra args>]
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [--target <name>] [-- <extra args>]
   ```
   出力全体は `.agentic/runs/<task>-<time>.log` に保存され、エージェントには `PASS` / `FAIL` と、失敗時には最後の 40 行が表示されます。空のままのタスクは未設定として報告され（終了コード 2）、推測で補われることはありません。
 - **設定されたコマンドは、まずガードを通過します。** ガードが拒否または確認を求めるコマンド（コミット、プッシュ、秘密情報ファイル）の場合、`run-task.py` はそれを実行しません（終了コード 3）。
 - **`domain_rules`** により、ドメイン純粋性のガードがどの言語でも機能します。`path` 内への書き込みで、列挙されたモジュールを import するものは拒否されます。名前はモジュール全体、または `.` や `/` の前までのプレフィックスに一致します（`express` は `express-validator` には一致せず、`org.springframework` は `org.springframework.web` に一致します）。
+#### 1 つのリポジトリに複数のプラットフォーム（`targets`）
+
+トップレベルの `stack` 1 つで足りるのは、プラットフォームが 1 つのリポジトリだけです。リポジトリがそれ以上（Android アプリ、iOS アプリ、Web クライアント、サーバー）を含む場合は、それぞれを `targets` に列挙します。スタックはファイルが置かれたフォルダで決まるようになるため、Web や Go のバグに Maestro での証明が求められることはなくなり、Android の変更は引き続きデバイス上で検証されます。
+
+```json
+{
+  "stack": "android",
+  "app_pkg": "com.acme.tracker",
+  "apk_glob": "android/app/build/outputs/apk/dev/debug/*.apk",
+  "targets": [
+    { "name": "android", "path": "android", "stack": "android",
+      "tasks": { "build": "./gradlew :app:assembleDevDebug", "unit_test": "./gradlew :app:testDevDebugUnitTest", "lint": "./gradlew detekt" } },
+    { "name": "ios", "path": "ios", "stack": "ios",
+      "tasks": { "build": "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "unit_test": "xcodebuild test -scheme App -only-testing:AppTests -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "e2e": "xcodebuild test -scheme App -only-testing:AppUITests -destination 'platform=iOS Simulator,name=iPhone 16'" } },
+    { "name": "web", "path": "web", "stack": "web",
+      "tasks": { "build": "npm run build", "unit_test": "npm test --silent", "lint": "npm run lint", "e2e": "npx playwright test" } },
+    { "name": "api", "path": "server", "stack": "backend",
+      "tasks": { "build": "go build ./...", "unit_test": "go test ./...", "lint": "golangci-lint run" } }
+  ],
+  "domain_rules": [
+    { "path": "web/src/domain/", "forbid_imports": ["react", "next"] },
+    { "path": "server/internal/domain", "forbid_imports": ["github.com/gin-gonic/gin", "database/sql"] },
+    { "path": "ios/App/Domain/", "forbid_imports": ["UIKit", "SwiftUI"] }
+  ]
+}
+```
+
+```bash
+python3 skills/test-runner/scripts/run-task.py targets                    # 各 target、そのスタック、その target に属する変更ファイル
+python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # あるファイルがどの target に属するか
+python3 skills/test-runner/scripts/run-task.py unit_test --target web     # その target のコマンドを web/ の中で実行
+```
+
+- **target** には `name`（英数字、`_`、`.`、`-`）とプロジェクト内の `path` が必要です。`stack` の既定値はトップレベルの値で、`tasks` は同じ 4 つのキーを持ちます。最も深く一致するフォルダがファイルを所有するため、`"."` に置いた target で残りすべてを受けられます。使用できないエントリはスキップされ、`run-task.py targets` が報告します。
+- **target のコマンドはその target のフォルダで実行され**、ログは `.agentic/runs/<target>-<task>-<time>.log` です。`--target` がトップレベルの `tasks` や別の target にフォールバックすることはありません。空のタスクは未設定として報告されます。
+- **`--target` を付けない場合**はこれまでどおりトップレベルの `tasks` が使われるので、そこにリポジトリ全体向けのコマンドを置けます。そのタスクが空で targets がある場合、スクリプトは何も実行せずに target 名を一覧表示します。
+- **`flow-task` / `flow-bug`** は `run-task.py targets` から始まり、チケットが触れる target を記録して、target ごとに Android 用または汎用の分岐を適用します。どの target にも属さないファイルは Gate 1 で質問されます。
+- **トップレベルに残るもの:** `app_pkg`、`splash_activity`、`apk_glob`（デバイスランナーはリポジトリごとに 1 つの Android アプリを操作します。`apk_glob` と `.maestro/` はリポジトリのルートからの相対パスです）、`secret_paths`、そしてもともとフォルダ単位だった `domain_rules`。
+- **対象外。** iOS 用のシミュレータランナーも Web 用のブラウザランナーもありません。これらはプロジェクト自身の `tasks.e2e` で検証します。target ごとのツール選択はスキルの文面が定めているため、その確実さはエージェントが従うかどうかに依存します。`run-task.py` 自体は、未設定の target やタスクを拒否するだけです。Android アプリはリポジトリごとに 1 つと想定しています。クロスプラットフォームのフレームワーク（Flutter、React Native、KMP）は試していません。`other` を使い、それぞれのコマンドを設定してください。
+
 - **制限事項。** import の検出は行単位のパターン（`import`、`from`、`using`、`use`、`#include`、`require(`、Go の import ブロックのような引用符付きのパスのみの行）に基づきます。引用符付きのモジュール名だけを含む行が誤って検出されることがあり、動的な import は検出されません。`application.yml` や `appsettings.json` のようなファイルは、通常は一般的な設定を保持しているため秘密情報としては扱われません。必要に応じて `secret_paths` に追加してください。
 
 ### 4.7. 他のエージェント（Cursor、Codex、ChatGPT）とエージェントなしでの利用

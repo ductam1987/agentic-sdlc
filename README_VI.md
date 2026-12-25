@@ -1,9 +1,9 @@
-# Agentic SDLC (`agentic-sdlc`) — Bộ Kỹ Năng AI Agent Thực Chiến Cho Fullstack (Android/Backend/Web, iOS đang phát triển)
+# Agentic SDLC (`agentic-sdlc`) — Bộ Kỹ Năng AI Agent Thực Chiến Cho Fullstack (Android/iOS/Backend/Web)
 
 > 🌐 **Ngôn ngữ (Language):** [English](./README.md) | **Tiếng Việt** | [简体中文](./README_ZH.md) | [日本語](./README_JA.md) | [한국어](./README_KO.md) | [Français](./README_FR.md) | [Deutsch](./README_DE.md)  
 > 📐 **Case Studies & Tư Duy Kiến Trúc:** [English](./OVERVIEW.md) | [Tiếng Việt](./OVERVIEW_VI.md) | [简体中文](./OVERVIEW_ZH.md) | [日本語](./OVERVIEW_JA.md) | [한국어](./OVERVIEW_KO.md) | [Français](./OVERVIEW_FR.md) | [Deutsch](./OVERVIEW_DE.md)
 
-> **Hệ thống điều phối kỹ thuật (Engineering Harness) chuẩn Production, không phụ thuộc ngôn ngữ lập trình, dành cho đội ngũ Fullstack — hiện hỗ trợ Android, Backend và Web, iOS đang được lên kế hoạch.** Android có bộ công cụ sâu nhất (Maestro chạy trên thiết bị); các stack khác cấu hình qua `.agentic/project.json` (§4.6).  
+> **Hệ thống điều phối kỹ thuật (Engineering Harness) chuẩn Production, không phụ thuộc ngôn ngữ lập trình, dành cho đội ngũ Fullstack — hỗ trợ Android, iOS, Backend và Web, riêng lẻ hoặc cùng nằm trong một repo.** Android có bộ công cụ sâu nhất (Maestro chạy trên thiết bị); các stack khác dùng lệnh riêng khai báo trong `.agentic/project.json`, và repo có nhiều nền tảng khai báo mỗi nền tảng thành một target (§4.6).  
 > Kết hợp **11 Kỹ năng AI Agent theo vòng đời SDLC**, **1 Quy tắc nền luôn bật (`rules/code-hygiene.md`)**, và **1 Chốt chặn Hook cơ học (`hooks/hooks.json`)**—biến các trợ lý lập trình AI từ công cụ sinh code tự phát thành cộng sự phát triển phần mềm có kỷ luật, kiểm soát hồi quy tuyệt đối.
 
 ---
@@ -82,7 +82,7 @@ LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python 
 - **`[domain-purity-guard]`:** Từ chối ngay lập tức (`deny`) nếu AI cố tình ghi/sửa file `.kt` trong thư mục `/domain/` mà có chứa `import android.*` hoặc `import androidx.*`. Với ngôn ngữ khác, khai báo thư mục và các module bị cấm trong `domain_rules` của `.agentic/project.json` (§4.6).
 - **`[maestro-static-gate]`:** Từ chối (`deny`) ngay lúc lưu file `.maestro/**/*.yaml` nếu đặt sai tên chuẩn `ac-NN-<slug>.yaml`, dùng tọa độ chạm cứng (`point: x, y`), hoặc quên viết câu lệnh `assertVisible`/`assertTrue`.
 - **`[command-safety-guard]`:** Từ chối (`deny`) lệnh chạy `maestro test` thô trên terminal (bắt buộc đi qua `suite-runner.py` để chống tràn token) và bật hộp thoại xác nhận bắt buộc (`force_ask`) với các lệnh nguy hiểm (`git reset --hard`, `git push --force`, `adb uninstall`).
-- **`[git-ownership-guard]`:** Chỉ bạn được tạo commit. Từ chối `git commit` và các lệnh tạo commit khác (`merge`, `cherry-pick`, `revert`, `am` không kèm `--no-commit`), hỏi xác nhận trước `git rebase` / `git pull`. Các skill kết thúc bằng báo cáo, nội dung commit đề xuất không có bất kỳ chữ ký AI nào, và lệnh để bạn tự chạy. Với `--register-hooks`, chữ ký commit/PR mặc định của Claude Code cũng bị tắt (`attribution` trong `settings.json`).
+- **`[git-ownership-guard]`:** Chỉ bạn được tạo commit. Từ chối `git commit` và các lệnh tạo commit khác (`merge`, `cherry-pick`, `revert`, `am` không kèm `--no-commit`), hỏi xác nhận trước `git rebase` / `git pull`. Các skill kết thúc bằng báo cáo, nội dung commit đề xuất không có bất kỳ chữ ký AI nào, và lệnh để bạn tự chạy. Với `--register-hooks`, chữ ký commit/PR mặc định của Claude Code cũng bị tắt (`attribution` trong `settings.json`). **Tùy chọn:** với `"commit_policy": "agent"` trong `.agentic/project.json` (§4.4), lệnh `git commit` thông thường được cho qua; `--amend`, `merge`, `cherry-pick`, `revert`, `am` và `git push` sẽ hỏi bạn trước.
 - **`[secrets-guard]`:** Từ chối (`deny`) việc đọc/sửa `keystore.properties`, `secrets.properties`, `local.properties`, `google-services.json`, `*.jks`, `*.keystore`, `.env*`, cùng các credential phổ biến ở stack khác (`.npmrc`, `.netrc`, `.pypirc`, `*.tfvars`, `*.tfstate`, `kubeconfig`, khoá SSH riêng, `GoogleService-Info.plist`, `*.p8`, `*.mobileprovision`), và hỏi xác nhận (`ask`) với mọi lệnh shell có nhắc tới các file này. `secret_paths` trong `.agentic/project.json` bổ sung các tên riêng của dự án.
 - **`[agent-config-guard]`:** Hỏi xác nhận trước khi agent sửa những file điều khiển chính nó: `settings.json` / `settings.local.json`, `hooks.json`, danh sách MCP (`.mcp.json`, `.claude.json`, `.cursor/mcp.json`), rule, hook, script của skill đã cài dưới `.claude/`, `.agents/`, `.gemini/`, `.cursor/`, `.codex/`, và git hook (ghi hoặc xoá `.git/hooks/*`, đổi `core.hooksPath`). Thiếu lớp này, agent có thể tắt guard chỉ bằng một lần ghi file.
 - **`[project-config-guard]`:** Hỏi xác nhận trước khi agent sửa `.agentic/project.json`, file quyết định app nào được reset hoặc cài và những file nào khác được tính là secret.
@@ -105,7 +105,7 @@ LLM có thể quên lời dặn khi hội thoại dài ra, nhưng script Python 
 | **`test-runner`** | `skills/test-runner` | `/test-runner <target> [-m ...]` hoặc CLI | Test (Thực thi) | Bộ chạy test quy mô lớn, stream live ANSI ra terminal, chụp màn hình lỗi và 0 tốn token khi pass. |
 | **`flow-bug`** | `skills/flow-bug` | `/flow-bug <TICKET>` | Flow (Nhạc trưởng) | Điều phối toàn diện vòng đời bug (Hiểu $\to$ Sửa $\to$ Chứng minh $\to$ Báo cáo), người chỉ duyệt 3 cổng. |
 | **`flow-task`** | `skills/flow-task` | `/flow-task <TICKET>` | Flow (Nhạc trưởng) | Điều phối trọn gói task tính năng/cải tiến lẻ giữa sprint không cần CONTRACT.md, chỉ duyệt 3 cổng. |
-| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Xuất xưởng) | Kiểm toán git diff, đối chiếu mệnh đề nhân quả và bằng chứng test; soạn nội dung commit & MR đề xuất (không tự commit). |
+| **`ship-mr`** | `skills/ship-mr` | `/ship-mr` | Ship (Xuất xưởng) | Kiểm toán git diff, đối chiếu mệnh đề nhân quả và bằng chứng test; soạn nội dung commit & MR đề xuất (chỉ tự commit khi `commit_policy` là `agent`, §4.4). |
 | **`context-init`** | `skills/context-init` | `/context-init [init\|update]` | Onboard (Ngữ cảnh) | Viết file chỉ dẫn của dự án và memory bank 6 file có giới hạn dung lượng từ code thật; chỉ ghi trong dự án, có kiểm tra secret. |
 
 ---
@@ -246,8 +246,9 @@ chmod +x install.sh
 # Hoặc chỉ cài cho Antigravity (.agents/)
 ./install.sh --project /duong/dan/toi/android-app --target agy
 
-# Repo backend hoặc web: ghi lại stack để các skill flow dùng run-task.py thay cho bộ chạy trên thiết bị (§4.6)
-./install.sh --project /path/to/your-service --target claude --stack backend
+# Repo iOS, backend hoặc web: ghi lại stack để các skill flow dùng run-task.py thay cho bộ chạy trên thiết bị (§4.6)
+./install.sh --project /path/to/your-service --target claude --stack backend   # ios | web | other
+# Nhiều nền tảng trong một repo: cài một lần ở thư mục gốc của repo, rồi khai báo chúng trong "targets" (§4.6)
 
 # Hoặc chỉ cài cho Claude Code (.claude/)
 ./install.sh --project /duong/dan/toi/android-app --target claude
@@ -303,10 +304,12 @@ Cursor không đọc file rule global nào: hãy dán `~/.cursor/rules/code-hygi
 | `apk_glob` | `--install` chọn APK mới nhất khớp mẫu này, tính từ gốc dự án | `"mobile/build/outputs/apk/dev/debug/*.apk"` |
 | `tasks.build` (hoặc `tasks.assemble`) / `tasks.unit_test` / `tasks.lint` / `tasks.e2e` | Lệnh mà các skill chạy thay cho `./gradlew assembleDebug` / `testDebugUnitTest` / linter; `tasks.e2e` chỉ dùng ở stack ngoài Android | `"./gradlew :mobile:assembleDevDebug"` |
 | `secret_paths` | Guard, cộng thêm vào danh sách có sẵn. `name/` = thư mục đó ở bất kỳ đâu trong đường dẫn; còn lại là glob trên tên file | `["release_key/", "keyinfo.txt", "*.rtf"]` |
+| `commit_policy` | Guard, rule luôn bật và các skill flow. `user` (mặc định, kể cả khi để trống): agent không bao giờ stage hay commit. `agent`: sau khi bạn duyệt một gate, agent stage các file đã báo cáo theo tên và chạy `git commit` thông thường; push, amend, merge, cherry-pick và revert vẫn cần bạn đồng ý | `"agent"` |
 
 - Không có `apk_glob`, `--install` sẽ dừng khi có APK debug của nhiều variant, vì bản mới nhất có thể trỏ production.
 - Guard hỏi lại trước khi agent sửa file này. Sửa bằng lệnh shell thì không phát hiện được.
-- `stack`, `tasks.build`, `tasks.e2e` và `domain_rules` được mô tả ở §4.6. `tasks.assemble` vẫn được đọc như lệnh build.
+- **`commit_policy`** là tùy chọn (`install.sh --commit-policy agent` ghi vào config mới). Với `agent`, hãy chạy lại `install.sh ... --register-hooks` sau khi đổi: script cài đặt khi đó bỏ `Bash(git commit *)` khỏi deny-list của Claude Code. Bản cài `--global` luôn giữ luật deny này, bạn phải tự gỡ. Agent chỉ commit sau gate bạn đã duyệt, không bao giờ push và không ghi attribution AI. Trên Cursor và Codex không có gì cưỡng chế điều này; ở đó nó chỉ là nội dung rule.
+- `stack`, `tasks.build`, `tasks.e2e`, `domain_rules` và `targets` được mô tả ở §4.6. `tasks.assemble` vẫn được đọc như lệnh build.
 - Skill được copy sẽ ghi đường dẫn script theo nơi cài (`.claude/skills/...`). Với `--symlink` tài liệu giữ đường dẫn của repo `skills/...`.
 
 ### 4.5. Ngữ cảnh dự án: file chỉ dẫn & memory bank (`/context-init`)
@@ -333,20 +336,20 @@ Các lựa chọn thiết kế (đều giữ thay đổi trong phạm vi dự á
 - **Backup không thể bị commit.** `context.py backup` chuyển file cũ vào `<git-dir>/agentic-backup/<timestamp>/`.
 - **Giới hạn.** Phần quét secret là dò theo mẫu, không phải bằng chứng. Nội dung do agent viết từ code nó đã đọc, nên bạn cần đọc lại một lần; script không biết một câu có đúng hay không.
 
-### 4.6. Stack khác ngoài Android (backend, web)
+### 4.6. Stack khác ngoài Android (iOS, backend, web) và nhiều nền tảng trong một repo
 
-Android là stack mà bộ công cụ này được xây cho, và là stack duy nhất có bộ chạy test trên thiết bị. Repo backend và web dùng được những phần không phụ thuộc thiết bị:
+Android là stack mà bộ công cụ này được xây cho, và là stack duy nhất có bộ chạy test trên thiết bị. Code iOS, backend và web dùng được những phần không phụ thuộc thiết bị Android:
 
-| Phần | Android | Backend / web |
+| Phần | Android | iOS / backend / web |
 |---|---|---|
 | Rule luôn bật, guard (commit, secret, cấu hình agent, thay đổi toàn máy) | ✅ | ✅ |
 | `plan-feature`, `plan-slicing`, `test-hunter`, `guard-blast`, `ship-mr`, `context-init` | ✅ | ✅ (ví dụ trong skill vẫn là Android) |
 | `flow-task`, `flow-bug` | ✅ trên thiết bị | ✅ dùng `tasks.e2e` thay cho các bước trên thiết bị |
 | `code-domain` | ✅ có tài liệu Kotlin | Quy trình áp dụng được; chưa có tài liệu riêng cho từng ngôn ngữ |
 | `test-author`, `suite-runner.py`, `device.py` (Maestro, adb) | ✅ | ❌ không dùng |
-| iOS | — | ❌ chưa hỗ trợ (chưa có bộ chạy trên simulator) |
+| Bộ chạy trên iOS simulator (tương đương `suite-runner.py`) | — | ❌ chưa viết; iOS được chứng minh bằng `tasks.e2e` (ví dụ XCUITest qua `xcodebuild test`) |
 
-Khai báo trong `.agentic/project.json` (`install.sh --stack backend|web` ghi sẵn dòng đầu):
+Khai báo trong `.agentic/project.json` (`install.sh --stack ios|backend|web|other` ghi sẵn dòng đầu):
 
 ```json
 {
@@ -364,14 +367,56 @@ Khai báo trong `.agentic/project.json` (`install.sh --stack backend|web` ghi s�
 }
 ```
 
-- **`stack`** cho `flow-task` / `flow-bug` biết dùng công cụ nào. Để trống nghĩa là `android`.
+- **`stack`** cho `flow-task` / `flow-bug` biết dùng công cụ nào: `android` dùng bộ chạy trên thiết bị, mọi giá trị khác (`ios`, `backend`, `web`, `other`) dùng `tasks.*`. Để trống nghĩa là `android`.
 - **`tasks.*`** được chạy qua một script duy nhất, bất kể công cụ build là gì (npm, pytest, go, mvn, gradle ...):
   ```bash
-  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [-- <tham số thêm>]
+  python3 skills/test-runner/scripts/run-task.py build | unit_test | lint | e2e [--target <name>] [-- <tham số thêm>]
   ```
   Toàn bộ output ghi vào `.agentic/runs/<task>-<thời gian>.log`; agent chỉ thấy `PASS` / `FAIL` và 40 dòng cuối khi lỗi. Task để trống được báo là chưa cấu hình (mã thoát 2), không bao giờ tự đoán lệnh.
 - **Lệnh đã cấu hình phải qua guard trước.** Nếu guard sẽ từ chối hoặc hỏi lại (commit, push, file secret), `run-task.py` không chạy lệnh đó (mã thoát 3).
 - **`domain_rules`** giúp guard domain-purity dùng được cho mọi ngôn ngữ: lệnh ghi vào `path` mà import một module trong danh sách sẽ bị từ chối. Tên khớp nguyên module hoặc phần đầu trước dấu `.` hay `/` (`express` không khớp `express-validator`; `org.springframework` khớp `org.springframework.web`).
+#### Nhiều nền tảng trong một repo (`targets`)
+
+Một `stack` ở cấp cao nhất chỉ hợp với repo có một nền tảng. Khi repo chứa nhiều hơn (app Android, app iOS, web client, server), hãy khai báo từng cái trong `targets`. Khi đó stack được quyết định theo thư mục chứa file, nên bug web hay Go không còn bị đòi chứng minh bằng Maestro, còn thay đổi Android vẫn được chạy trên thiết bị:
+
+```json
+{
+  "stack": "android",
+  "app_pkg": "com.acme.tracker",
+  "apk_glob": "android/app/build/outputs/apk/dev/debug/*.apk",
+  "targets": [
+    { "name": "android", "path": "android", "stack": "android",
+      "tasks": { "build": "./gradlew :app:assembleDevDebug", "unit_test": "./gradlew :app:testDevDebugUnitTest", "lint": "./gradlew detekt" } },
+    { "name": "ios", "path": "ios", "stack": "ios",
+      "tasks": { "build": "xcodebuild build -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "unit_test": "xcodebuild test -scheme App -only-testing:AppTests -destination 'platform=iOS Simulator,name=iPhone 16'",
+                 "e2e": "xcodebuild test -scheme App -only-testing:AppUITests -destination 'platform=iOS Simulator,name=iPhone 16'" } },
+    { "name": "web", "path": "web", "stack": "web",
+      "tasks": { "build": "npm run build", "unit_test": "npm test --silent", "lint": "npm run lint", "e2e": "npx playwright test" } },
+    { "name": "api", "path": "server", "stack": "backend",
+      "tasks": { "build": "go build ./...", "unit_test": "go test ./...", "lint": "golangci-lint run" } }
+  ],
+  "domain_rules": [
+    { "path": "web/src/domain/", "forbid_imports": ["react", "next"] },
+    { "path": "server/internal/domain", "forbid_imports": ["github.com/gin-gonic/gin", "database/sql"] },
+    { "path": "ios/App/Domain/", "forbid_imports": ["UIKit", "SwiftUI"] }
+  ]
+}
+```
+
+```bash
+python3 skills/test-runner/scripts/run-task.py targets                    # từng target, stack của nó và các file đã thay đổi thuộc về nó
+python3 skills/test-runner/scripts/run-task.py targets web/src/cart.ts    # target nào sở hữu một file
+python3 skills/test-runner/scripts/run-task.py unit_test --target web     # chạy lệnh của target đó bên trong web/
+```
+
+- **Một target** cần `name` (chữ, số, `_`, `.`, `-`) và `path` nằm trong project; `stack` mặc định lấy giá trị ở cấp cao nhất và `tasks` có cùng bốn khóa. Thư mục khớp sâu nhất sở hữu file, nên một target ở `"."` có thể nhận mọi file còn lại. Mục không dùng được sẽ bị bỏ qua và được `run-task.py targets` báo ra.
+- **Lệnh của target chạy trong thư mục của target** và log là `.agentic/runs/<target>-<task>-<time>.log`. `--target` không bao giờ lấy lệnh từ `tasks` cấp cao nhất hay từ target khác: task để trống được báo là chưa cấu hình.
+- **Không có `--target`** thì dùng `tasks` cấp cao nhất như trước, nên ở đó có thể đặt lệnh cho cả repo. Nếu task đó trống mà có targets, script liệt kê tên các target thay vì chạy gì đó.
+- **`flow-task` / `flow-bug`** bắt đầu bằng `run-task.py targets`, ghi lại các target mà ticket đụng tới và áp dụng nhánh Android hoặc nhánh chung cho từng target. File không thuộc target nào sẽ được hỏi ở Gate 1.
+- **Những gì vẫn ở cấp cao nhất:** `app_pkg`, `splash_activity` và `apk_glob` (bộ chạy trên thiết bị điều khiển một app Android cho mỗi repo; `apk_glob` và `.maestro/` tính từ thư mục gốc của repo), `secret_paths`, và `domain_rules` vốn đã theo từng thư mục.
+- **Chưa bao phủ.** Chưa có bộ chạy simulator cho iOS và chưa có bộ chạy trình duyệt cho web: chúng được chứng minh bằng `tasks.e2e` của chính project. Việc chọn công cụ theo target do nội dung skill quy định, nên độ tin cậy phụ thuộc vào việc agent làm theo; bản thân `run-task.py` chỉ từ chối target hoặc task chưa cấu hình. Giả định mỗi repo có một app Android. Framework đa nền tảng (Flutter, React Native, KMP) chưa được thử: dùng `other` với lệnh riêng của chúng.
+
 - **Giới hạn.** Việc nhận diện import dựa trên mẫu dòng (`import`, `from`, `using`, `use`, `#include`, `require(`, đường dẫn trong ngoặc kép đứng một mình như trong khối import của Go); một dòng chỉ chứa tên module trong ngoặc kép có thể bị bắt nhầm, và import động thì không thấy được. Các file như `application.yml` hay `appsettings.json` không bị coi là secret vì thường chỉ chứa cấu hình thông thường; hãy tự thêm vào `secret_paths`.
 
 ### 4.7. Agent khác (Cursor, Codex, ChatGPT) và không dùng agent

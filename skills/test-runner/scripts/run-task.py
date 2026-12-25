@@ -248,26 +248,27 @@ def guard_objection(root: pathlib.Path, command: str) -> str:
 
 
 def stop_process_group(proc: subprocess.Popen, grace: float = 5.0) -> None:
-    """SIGTERM to the command's whole process group, SIGKILL to whatever is left after `grace` seconds."""
+    """SIGTERM to the command's whole process group, SIGKILL to whatever is left after `grace` seconds.
+    macOS answers EPERM, not ESRCH, for a group that holds only exited processes: both mean it is gone."""
     if not hasattr(os, "killpg"):  # Windows: no process groups here
         proc.kill()
         proc.wait()
         return
     try:
         os.killpg(proc.pid, signal.SIGTERM)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
         proc.poll()  # reap the shell so it does not linger as a zombie member of the group
         try:
             os.killpg(proc.pid, 0)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             break
         time.sleep(0.1)
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     proc.wait()
 
